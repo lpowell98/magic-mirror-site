@@ -42,6 +42,12 @@ The Canva brochure (design DAFIasy8epA, page 5 "Prints from the mirror") is sync
 
 `scripts/build-sitemap.py` runs on every deploy. It lists every public page in `public/sitemap.xml` (the dashboard, /links and noindex pages are left out) and moves a page's `lastmod` to the deploy date when its HTML changed. Fingerprints are kept in `content/sitemap-hashes.json`.
 
+## AI search files
+
+- `public/llms.txt` is a short, hand-written summary for AI assistants (packages, area, contact) with links to the main pages. Update it when prices, packages or the service area change.
+- `public/llms-full.txt` is the plain text of every page in the sitemap, in one file. `scripts/build-llms.py` rebuilds it on every deploy (after the gallery and sitemap), so page edits and new events show up on their own.
+- `public/robots.txt` allows all crawlers and carries `Content-Signal: search=yes, ai-input=yes` (may appear in search results and in AI answers). It says nothing about AI training.
+
 ## Deploying
 
 `.github/workflows/deploy.yml` deploys `public/` to the Cloudflare Pages project `magic-mirror-site`.
