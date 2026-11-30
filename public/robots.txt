@@ -1,8 +1,9 @@
 # Search engines and AI assistants are welcome to read this site.
 # Content-Signal (https://contentsignals.org): search = may appear in search results,
-# ai-input = may be used to answer questions in AI tools (with a link back).
+# ai-input = may be used to answer questions in AI tools (with a link back),
+# ai-train = may be used to train AI models.
 User-agent: *
-Content-Signal: search=yes, ai-input=yes
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 Disallow: /app/
 
