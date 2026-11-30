@@ -1,4 +1,9 @@
+# Search engines and AI assistants are welcome to read this site.
+# Content-Signal (https://contentsignals.org): search = may appear in search results,
+# ai-input = may be used to answer questions in AI tools (with a link back).
 User-agent: *
+Content-Signal: search=yes, ai-input=yes
 Allow: /
 Disallow: /app/
+
 Sitemap: https://www.magicmirrorrentalservices.com/sitemap.xml
