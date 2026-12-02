@@ -268,21 +268,41 @@
 .bk textarea:focus-visible{outline:none;border-color:var(--accent)}
 .bk .paper .msg{color:var(--purple)}
 .bk .paper .msg.err{color:#c4262d}
-/* invoice */
-.bk .inv-head{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid var(--paper);padding-bottom:18px}
-.bk .inv-head img{width:120px;height:auto;background:#000;padding:8px}
-.bk .inv-head h3{font-size:32px;margin:0}
-.bk .inv-meta{text-align:right;font-size:15px;color:var(--paper-muted)}
-.bk .inv-meta b{color:var(--paper-ink)}
-.bk .inv-cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:15px}
-.bk .inv-cols h4{font:700 15px var(--head);color:var(--paper-muted);margin:0 0 6px}
-.bk .paper .summary th{color:var(--paper-muted);border-bottom-color:#ddd}
-.bk .paper .summary td{border-bottom-color:#eee}
-.bk .inv-tot{max-width:340px;margin:18px 0 0 auto}
-.bk .inv-tot .kv{border-bottom-color:#eee}
-.bk .inv-tot .kv span{color:var(--paper-ink)}
-.bk .inv-tot .kv.big b,.bk .inv-tot .kv.big span{font:800 20px var(--head)}
-.bk .inv-note{margin-top:20px;font-size:14px;color:var(--paper-muted)}
+/* invoice (mirrors the emailed PDF: "Packages" design) */
+.bk #invoiceDoc{padding:0;overflow:hidden;background:#fff;color:var(--paper-ink)}
+.bk .inv-band{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#000;padding:14px clamp(16px,3vw,32px)}
+.bk .inv-band img{width:96px;height:auto}
+.bk .inv-chip{background:var(--accent);color:var(--accent-ink);font:800 15px var(--head);padding:9px 16px}
+.bk .inv-body{padding:clamp(18px,3vw,30px) clamp(16px,3vw,32px)}
+.bk .inv-title{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.bk .inv-title h3{font:900 clamp(30px,4vw,40px)/1 var(--head);margin:0;color:var(--paper-ink)}
+.bk .inv-title p{margin:0;text-align:right;font-size:14px;line-height:1.6;color:var(--paper-muted)}
+.bk .inv-title b{color:var(--paper-ink)}
+.bk .inv-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}
+.bk .inv-cards>div{padding:14px 16px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.bk .inv-cards>div:nth-child(1){background:#b089c4;color:#2e2333}
+.bk .inv-cards>div:nth-child(2){background:var(--purple-light);color:#f0e4f4}
+.bk .inv-cards>div:nth-child(3){background:var(--purple-deep);color:#e6d4ea}
+.bk .paper .inv-cards h4{font:800 16px var(--head);margin:0 0 4px;color:inherit}
+.bk .inv-cards>div:nth-child(1) h4,.bk .inv-cards>div:nth-child(1) b{color:var(--paper-ink)}
+.bk .inv-cards>div:nth-child(n+2) h4,.bk .inv-cards>div:nth-child(n+2) b{color:#fff}
+.bk .inv-tbl{width:100%;border-collapse:collapse;font-size:15px;margin-top:22px}
+.bk .inv-tbl th{font:800 15px var(--head);color:var(--paper-ink);text-align:left;padding:0 0 6px;border-bottom:2px solid var(--paper-ink)}
+.bk .inv-tbl td{padding:8px 0;border-bottom:1px solid #e4dee7;vertical-align:top}
+.bk .inv-tbl th:last-child,.bk .inv-tbl td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
+.bk .inv-tbl tr.off td{color:var(--purple)}
+.bk .inv-sched td span{display:block;font-size:13px;color:var(--paper-muted)}
+.bk .inv-sched .flag{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--purple)}
+.bk .inv-sched .flag.ok{color:#1d6b3a}
+.bk .inv-sched tr.rcv td{color:var(--paper-muted)}
+.bk .inv-split{display:grid;grid-template-columns:1fr minmax(240px,38%);gap:24px;align-items:start}
+.bk .inv-due{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--purple-deep);padding:12px 16px;margin-top:10px}
+.bk .inv-due b{font:700 14px var(--head);color:#e6d4ea}
+.bk .inv-due span{font:900 26px var(--head);color:var(--accent)}
+.bk .inv-note{margin:20px 0 0;font-size:14px;line-height:1.6;color:var(--paper-muted)}
+.bk .inv-note b{color:var(--paper-ink)}
+.bk .inv-actions{margin-top:16px;display:flex;gap:12px;flex-wrap:wrap}
+@media (max-width:700px){.bk .inv-cards,.bk .inv-split{grid-template-columns:1fr}.bk .inv-title p{text-align:left}}
 /* templates */
 .bk .paper.tplpane{background:var(--surface);color:var(--ink);border-top:3px solid var(--accent)}
 .bk .tplpane h3,.bk .tplpane label{color:var(--ink)}
@@ -388,8 +408,9 @@
 .bk .dsum .kv{border-bottom-color:#e2ded8}
 .bk .dsum .kv span{color:var(--paper-ink)}
 @media print{
-  .site-header,.site-footer,.page-head,.bk .tabs,.bk .nextstep,.bk #printInvoice,.bk #thanks,.skip{display:none!important}
+  .site-header,.site-footer,.page-head,.bk .tabs,.bk .nextstep,.bk .inv-actions,.bk #invoiceMsg,.bk #thanks,.skip{display:none!important}
   body{background:#fff}.bk .paper{padding:0}
+  .bk .inv-band,.bk .inv-due,.bk .inv-cards>div,.bk .inv-chip{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 
 /* contract view */
@@ -690,7 +711,8 @@
 
     <div class="pane hidden" id="pane-invoice" role="tabpanel" aria-labelledby="tab-invoice">
       <div class="paper" id="invoiceDoc"></div>
-      <p style="margin-top:16px"><button type="button" class="btn" id="printInvoice">Print or save as PDF</button></p>
+      <p class="inv-actions"><button type="button" class="btn" id="pdfInvoice">Download PDF invoice</button> <button type="button" class="btn ghost" id="printInvoice">Print</button></p>
+      <p class="msg" id="invoiceMsg" role="status"></p>
     </div>
 
     <div class="pane hidden" id="pane-contract" role="tabpanel" aria-labelledby="tab-contract">

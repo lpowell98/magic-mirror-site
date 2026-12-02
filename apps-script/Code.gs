@@ -59,7 +59,8 @@ function doGet(e) {
 const PORTAL_READS = {
   lookup: (b, f) => ({ ok: true, booking: bookingView_(f.r) }),
   contract: (b, f) => getContract_(f),
-  messages: (b, f) => getMessages_(f)
+  messages: (b, f) => getMessages_(f),
+  invoice: getInvoice_
 };
 const PORTAL_WRITES = {
   sign: signContract_, template: saveTemplate_, details: saveDetails_, message: addMessage_,
@@ -500,7 +501,7 @@ function emailButton_(url, label) {
 function sendMail_(o) {
   const html = emailHtml_(o.htmlBody || '', o.preheader), images = Object.assign({ mmrslogo: logoBlob_() }, o.inlineImages || {});
   const opts = { htmlBody: html, name: o.name || CONFIG.BUSINESS, replyTo: o.replyTo || CONFIG.FROM, inlineImages: images };
-  if (o.attachments) opts.attachments = o.attachments;
+  if (o.attachments && o.attachments.length) opts.attachments = o.attachments; else delete o.attachments;
   try {
     if (canSendAs_()) opts.from = CONFIG.FROM;
     GmailApp.sendEmail(o.to, o.subject, 'Please view this email in an HTML-capable mail app.', opts);
@@ -545,7 +546,8 @@ function bookingView_(r) {
     created: g(COL.CREATED) ? fmtStamp_(g(COL.CREATED)) : '', street: g(COL.STREET), zip: g(COL.ZIP),
     template: g(COL.TEMPLATE) || '', templateText: g(COL.TEMPLATE_TEXT) || '', customPrint: g(COL.PRINT) === CONFIG.PRINTS.cus[0],
     onsiteName: g(COL.ONSITE_NAME) || '', onsitePhone: g(COL.ONSITE_PHONE) || '', guests: g(COL.GUESTS) || '',
-    setupNotes: g(COL.SETUP_NOTES) || '', detailsAt: g(COL.DETAILS_AT) ? fmtStamp_(g(COL.DETAILS_AT)) : ''
+    setupNotes: g(COL.SETUP_NOTES) || '', detailsAt: g(COL.DETAILS_AT) ? fmtStamp_(g(COL.DETAILS_AT)) : '',
+    payments: paymentsFor_(g(COL.ID))
   };
 }
 
@@ -578,11 +580,12 @@ function confirmClient_(id, b, p, r) {
         `We've received your request for <b style="color:${EM.ink}">${esc_(b.evName)}</b> and will confirm it shortly.`) +
       eEventFacts_(r) +
       itemsTable_(p) +
-      eP_(`A non-refundable ${money_(CONFIG.DEPOSIT)} reservation fee secures your date. The remaining balance is due 14 days before your event.`) +
+      eP_(`Your invoice <b>#${id}</b> is attached as a PDF. A non-refundable ${money_(CONFIG.DEPOSIT)} reservation fee secures your date. The remaining balance is due 14 days before your event.`) +
       portalLink_(r, 'View your booking') +
       eSub_('What happens next') + eSteps_(r) +
-      eSmall_(`Keep this email: the button above opens your booking any time. You can also look it up on our website with booking ID <b>${id}</b> and your last name.`) +
-      eSign_()
+      eSmall_(`Keep this email: the button above opens your booking and invoice any time. You can also look it up on our website with booking ID <b>${id}</b> and your last name.`) +
+      eSign_(),
+    attachments: invoiceAttach_(r, [])
   });
 }
 
@@ -711,6 +714,129 @@ function contractsFolder_() {
   const name = 'MMRS Signed Contracts';
   const it = DriveApp.getFoldersByName(name);
   return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+}
+
+/* ---------------- Invoice ----------------
+   One branded invoice per booking: Invoice #<booking ID>. It is attached as a PDF to the
+   "Booking request received" email and to every "Payment received" email (updated with the payment),
+   and the client can download it from the Invoice tab of their booking. Built from the sheet each time,
+   so it always shows the current prices, payments and balance. */
+
+// Payments recorded for one booking, oldest first: [{ date, method, amount }]
+function paymentsFor_(id) {
+  const ps = paymentsSheet_(), n = ps.getLastRow();
+  if (n < 2) return [];
+  return ps.getRange(2, 1, n - 1, 4).getValues().filter(p => String(p[0]) === String(id) && num_(p[2]) > 0)
+    .map(p => ({ date: fmtDate_(p[1]), method: /^stripe/i.test(String(p[3])) ? 'Card (online)' : String(p[3] || 'Payment'), amount: num_(p[2]) }));
+}
+
+// Everything the invoice shows, worked out once so the PDF and the portal always agree.
+function invoiceModel_(r, payments) {
+  const v = bookingView_(r), total = num_(r[COL.TOTAL - 1]), paid = num_(r[COL.PAID - 1]);
+  const balance = Math.round((total - paid) * 100) / 100;
+  const created = r[COL.CREATED - 1] instanceof Date ? r[COL.CREATED - 1] : new Date();
+  const ev = fmtDate_(r[COL.DATE - 1]);
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(ev);
+  const evDay = m ? new Date(Date.UTC(+m[3], +m[1] - 1, +m[2], 17)) : null;
+  const dueDay = evDay ? new Date(evDay.getTime() - 14 * 86400000) : null;
+  const late = dueDay && dueDay.getTime() <= created.getTime();   // booked 14 days or less before the event: all due now
+  const fee = Math.min(CONFIG.DEPOSIT, total), rest = Math.round((total - fee) * 100) / 100;
+  const feePaid = paid >= fee - 0.005, restPaid = paid >= total - 0.005;
+  const short = d => Utilities.formatDate(d, CONFIG.TZ, 'MMMM d, yyyy');
+  const schedule = [{ label: 'Reservation fee (non-refundable)', due: 'Due now to reserve your date', amount: fee, paid: feePaid }];
+  if (rest > 0.005) schedule.push({ label: 'Remaining balance', amount: rest, paid: restPaid,
+    due: late ? 'Due now (your event is 14 days away or less)' : dueDay ? 'Due by ' + short(dueDay) : 'Due 14 days before your event' });
+  return {
+    number: String(r[0]), issued: short(created), status: String(r[COL.STATUS - 1] || ''),
+    state: balance <= 0.005 ? 'Paid in full' : paid > 0.005 ? 'Partly paid' : 'Payment due',
+    client: [v.fn + ' ' + v.ln, v.email, v.phone, [v.street, v.zip].filter(String).join(' ')].filter(String),
+    event: v.evName, date: evDay ? longDate_(ev) : String(v.date || ''),
+    time: [fmtTime_(r[COL.START - 1]), fmtTime_(r[COL.END - 1])].filter(String).join(' – '),
+    venue: [v.vName, [v.vAddr, v.vZip].filter(String).join(' ')].filter(String),
+    items: v.items, total, paid, balance, schedule,
+    payments: payments || paymentsFor_(r[0])
+  };
+}
+
+// "Packages" design: the site's black header and gold button, and the three purples of the
+// Bronze / Silver / Gold cards on the pricing page. Tables and inline styles only, for Google's PDF converter.
+function invoiceHtml_(m) {
+  const e = esc_, G = BRAND.gold, ink = BRAND.ink, mu = '#5c5262', line = '#e4dee7';
+  const F = "font-family:Montserrat,'Helvetica Neue',Arial,sans-serif";
+  const tiers = [['#b089c4', ink, '#2e2333'], ['#884c9e', '#ffffff', '#f0e4f4'], [BRAND.purpleDeep, '#ffffff', '#e6d4ea']];
+  const cards = [
+    ['From', `<b>${CONFIG.BUSINESS}</b><br>Greater Boston, MA<br>magicmirrorrentalservices.com`],
+    ['Bill to', m.client.map((x, i) => i ? e(x) : `<b>${e(x)}</b>`).join('<br>')],
+    ['Event', `<b>${e(m.event)}</b><br>${e(m.date)}${m.time ? '<br>' + e(m.time) : ''}${m.venue.map(x => '<br>' + e(x)).join('')}`]];
+  const row = (a, b, s) => `<tr><td style="padding:7px 0;border-bottom:1px solid ${line};${s || ''}">${a}</td><td align="right" style="padding:7px 0 7px 12px;border-bottom:1px solid ${line};white-space:nowrap;${s || ''}">${b}</td></tr>`;
+  const head = (a, b) => `<tr><td style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${a}</td><td align="right" style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${b}</td></tr>`;
+  const flag = ok => `<span style="font-size:7.5pt;font-weight:bold;letter-spacing:1px;color:${ok ? '#1d6b3a' : BRAND.purple}">${ok ? 'PAID' : 'OPEN'}</span>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:letter;margin:0}html,body{height:100%}@font-face{font-family:Montserrat;font-weight:100 900;src:url(${BRAND.site}assets/fonts/montserrat-latin.woff2) format("woff2")}</style></head>
+<body style="margin:0;${F};font-size:10pt;line-height:1.4;color:${ink};background:#ffffff">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;height:10.95in"><tr><td valign="top" style="height:1px">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#000000"><tr>
+  <td style="padding:16px 40px;vertical-align:middle"><img src="data:image/png;base64,${LOGO_PNG_B64}" width="104" height="64" alt="Magic Mirror Rental Services"></td>
+  <td align="right" style="padding:16px 40px;vertical-align:middle"><span style="display:inline-block;background:${G};color:#0e0b11;font-weight:bold;font-size:11pt;padding:10px 18px">Invoice #${e(m.number)}</span></td></tr></table>
+
+</td></tr><tr><td valign="top" style="padding:20px 40px 0">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
+  <td valign="bottom" style="font-size:26pt;font-weight:900;line-height:1">Invoice</td>
+  <td valign="bottom" align="right" style="font-size:10pt;color:${mu};line-height:1.6">Issued <b style="color:${ink}">${e(m.issued)}</b><br>Status <b style="color:${ink}">${e(m.state)}</b></td></tr></table>
+
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;margin-top:16px"><tr>
+${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' : ''}<td valign="top" style="background:${tiers[i][0]};padding:12px 14px 14px;font-size:9pt;line-height:1.45;color:${tiers[i][2]};word-wrap:break-word">
+  <div style="font-size:11pt;font-weight:bold;color:${tiers[i][1]};margin-bottom:4px">${c[0]}</div>${c[1].replace(/<b>/g, `<b style="color:${tiers[i][1]}">`)}</td>`).join('')}
+</tr></table>
+
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px">
+  ${head('Description', 'Amount')}
+  ${m.items.map(i => row(e(i[0]), money_(i[1]), i[1] < 0 ? 'color:' + BRAND.purple : '')).join('')}
+</table>
+
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>
+  <td valign="top" style="padding-right:30px">
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9.5pt">
+      ${head('Payment schedule', '')}
+      ${m.schedule.map(s => row(`<b>${e(s.label)}</b><br><span style="color:${mu};font-size:8.5pt">${e(s.due)}</span>`, money_(s.amount) + '<br>' + flag(s.paid))).join('')}
+      ${m.payments.map(p => row(`<span style="color:${mu}">Received ${e(longDate_(p.date).replace(/^\w+, /, ''))} · ${e(p.method)}</span>`, `<span style="color:${mu}">${money_(p.amount)}</span>`)).join('')}
+    </table></td>
+  <td width="38%" valign="top">
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+      ${head('Summary', '')}
+      ${row('<b>Total</b>', '<b>' + money_(m.total) + '</b>')}${row('Paid to date', money_(m.paid))}
+    </table>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:14px;background:${BRAND.purpleDeep}"><tr>
+      <td style="padding:14px 18px;color:#e6d4ea;font-size:10.5pt;white-space:nowrap;font-weight:bold">Balance due</td>
+      <td align="right" style="padding:14px 18px;color:${G};font-size:22pt;font-weight:900;white-space:nowrap">${money_(Math.max(0, m.balance))}</td></tr></table>
+  </td></tr></table>
+
+</td></tr><tr><td valign="bottom" style="padding:16px 40px 22px">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-top:2px solid ${ink}"><tr>
+  <td valign="top" width="58%" style="padding:12px 30px 0 0;font-size:9pt;line-height:1.5;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:4px">How to pay</div> Pay by card from your booking at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b> (booking ID ${e(m.number)} and your last name). The ${money_(CONFIG.DEPOSIT)} reservation fee is non-refundable and holds your date. Questions? ${CONFIG.REPLY_TO}</td>
+  <td valign="top" style="padding:12px 0 0;font-size:9pt;line-height:1.5;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:4px">Thank you</div>Thank you for choosing Magic Mirror for ${e(m.event)}. We can't wait to bring the magic to your event.</td></tr></table>
+</td></tr><tr><td style="height:1px">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#000000"><tr>
+  <td style="padding:14px 40px;color:#b089c4;font-size:10pt;font-weight:bold;white-space:nowrap">Providing the magic for your next event.</td>
+  <td align="right" style="padding:14px 40px;color:#c4bacb;font-size:9pt">magicmirrorrentalservices.com</td></tr></table>
+</td></tr></table>
+</body></html>`;
+}
+
+function invoicePdf_(r, payments) {
+  return Utilities.newBlob(invoiceHtml_(invoiceModel_(r, payments)), 'text/html', 'invoice.html').getAs('application/pdf')
+    .setName(`Invoice ${r[0]} - ${CONFIG.BUSINESS}.pdf`);
+}
+
+// The invoice as an email attachment list. A PDF problem must never stop the email itself.
+function invoiceAttach_(r, payments) {
+  try { return [invoicePdf_(r, payments)]; } catch (err) { Logger.log('Invoice PDF failed: ' + err); return []; }
+}
+
+// Portal: the invoice PDF for download. { ok, name, pdf: base64 }
+function getInvoice_(b, f) {
+  if (limited_('invoice:' + f.r[0], 30, 3600)) return tooMany_();
+  const pdf = invoicePdf_(f.r);
+  return { ok: true, name: pdf.getName(), pdf: Utilities.base64Encode(pdf.getBytes()) };
 }
 
 /* ---------------- Template, details, messages ---------------- */
@@ -1027,7 +1153,7 @@ function portalLink_(r, label) {
   return emailButton_(esc_(portalUrl_(r[0], keyOf_(r))), label || 'Open your booking');
 }
 
-// kind: 'portal' | 'contract' | 'template' | 'details' | 'payment'
+// kind: 'portal' | 'contract' | 'template' | 'details' | 'invoice' | 'payment'
 function adminResend(id, kind) {
   guard_();
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
@@ -1039,13 +1165,15 @@ function adminResend(id, kind) {
     contract: ['Please sign your contract', 'Action needed', `${fn}, your contract is ready.`, 'Open your booking and go to the Contract tab to read and sign it. It only takes a minute.', 'Sign your contract'],
     template: ['Choose your print template', 'Action needed', `${fn}, choose your print design.`, 'Pick the design for your photo print-outs and add the names or date you want on them. Open your booking and go to the Choose Template tab.', 'Choose your design'],
     details:  ['Please confirm your event details', 'Action needed', `${fn}, please confirm your event details.`, "Tell us your on-site contact, guest count and any setup notes so we arrive ready. Open your booking and go to the Confirm Details tab.", 'Confirm details'],
+    invoice:  [`Invoice #${r[0]}`, `Invoice #${esc_(r[0])}`, `Hi ${fn}, here's your invoice.`, `Your invoice is attached as a PDF. ${bal > 0.005 ? 'Balance due: <b>' + money_(bal) + '</b>.' : 'Your booking is paid in full. Thank you!'} You can also view or download it from the Invoice tab of your booking.`, 'Open your booking'],
     payment:  ['Payment reminder', 'Payment reminder', `Hi ${fn}, a quick reminder.`, eAmount_('Remaining balance', bal, 'Due 14 days before your event'), 'Pay your balance']
   }[kind];
   if (!ask) throw new Error('Unknown email type');
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
     subject: `${ask[0]} (booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
     htmlBody: eHead_(ask[1], ask[2]) + (kind === 'payment' ? ask[3] : eP_(ask[3])) + portalLink_(r, ask[4]) + eEventFacts_(r) +
-      (kind === 'payment' ? eSmall_('Questions about your balance? Just reply to this email.') : eSub_('Your progress') + eSteps_(r)) + eSign_() });
+      (kind === 'payment' ? eSmall_('Questions about your balance? Just reply to this email.') : eSub_('Your progress') + eSteps_(r)) + eSign_(),
+    attachments: kind === 'invoice' || kind === 'payment' ? invoiceAttach_(r) : [] });
   return { ok: true, sentTo: r[COL.EMAIL - 1] };
 }
 
@@ -1330,7 +1458,8 @@ function applySession_(s) {
     preheader: `${money_(amt)} received. ` + (full ? 'Your booking is paid in full.' : `Remaining balance: ${money_(bal)}.`),
     htmlBody: eHead_('Payment received', `Thank you, ${esc_(r[COL.FN - 1])}.`, `We've received your payment for <b style="color:${EM.ink}">${esc_(r[COL.EVNAME - 1])}</b>.`) +
       eAmount_('Amount paid', amt, full ? 'Your booking is paid in full' : `Remaining balance ${money_(bal)}, due 14 days before your event`) +
-      eEventFacts_(r) + portalLink_(r, 'View your booking') + eSign_() });
+      eEventFacts_(r) + eSmall_('Your updated invoice is attached.') + portalLink_(r, 'View your booking') + eSign_(),
+    attachments: invoiceAttach_(r) });
   sendMail_({ to: CONFIG.NOTIFY, subject: `Stripe payment $${amt.toFixed(2)} – #${id} ${r[COL.EVNAME - 1]}${s.livemode ? '' : ' (TEST)'}`,
     preheader: `${r[COL.FN - 1]} ${r[COL.LN - 1]} paid ${money_(amt)} online`,
     htmlBody: eHead_(`Payment received${s.livemode ? '' : ' &nbsp;' + eTag_('Test mode', true)}`, `${esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])} paid ${money_(amt)}`) +
