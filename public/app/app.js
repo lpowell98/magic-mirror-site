@@ -408,6 +408,7 @@ function openBooking(id,keep,focus){
       <button type="button" class="btn ghost" data-send="contract">Sign contract</button>
       <button type="button" class="btn ghost" data-send="template">Choose template</button>
       <button type="button" class="btn ghost" data-send="details">Confirm details</button>
+      <button type="button" class="btn ghost" data-send="invoice">Invoice</button>
       <button type="button" class="btn ghost" data-send="payment">Payment reminder</button></div></div>
     <div class="sec"><h3>Notes</h3>
       <div class="f"><label style="width:100%">Admin notes (only you)<textarea id="nAdmin" name="admin-notes">${esc(b.adminNotes)}</textarea></label>

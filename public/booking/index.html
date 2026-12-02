@@ -268,21 +268,38 @@
 .bk textarea:focus-visible{outline:none;border-color:var(--accent)}
 .bk .paper .msg{color:var(--purple)}
 .bk .paper .msg.err{color:#c4262d}
-/* invoice */
-.bk .inv-head{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid var(--paper);padding-bottom:18px}
-.bk .inv-head img{width:120px;height:auto;background:#000;padding:8px}
-.bk .inv-head h3{font-size:32px;margin:0}
-.bk .inv-meta{text-align:right;font-size:15px;color:var(--paper-muted)}
-.bk .inv-meta b{color:var(--paper-ink)}
-.bk .inv-cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:15px}
-.bk .inv-cols h4{font:700 15px var(--head);color:var(--paper-muted);margin:0 0 6px}
-.bk .paper .summary th{color:var(--paper-muted);border-bottom-color:#ddd}
-.bk .paper .summary td{border-bottom-color:#eee}
-.bk .inv-tot{max-width:340px;margin:18px 0 0 auto}
-.bk .inv-tot .kv{border-bottom-color:#eee}
-.bk .inv-tot .kv span{color:var(--paper-ink)}
-.bk .inv-tot .kv.big b,.bk .inv-tot .kv.big span{font:800 20px var(--head)}
-.bk .inv-note{margin-top:20px;font-size:14px;color:var(--paper-muted)}
+/* invoice (mirrors the emailed PDF) */
+.bk #invoiceDoc{padding:0;overflow:hidden}
+.bk .inv-band{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;background:#0e0b11;border-bottom:4px solid var(--accent);padding:20px clamp(18px,3vw,32px)}
+.bk .inv-band img{width:116px;height:auto}
+.bk .inv-meta{text-align:right;font-size:14px;color:#c4bacb;line-height:1.7}
+.bk .inv-meta b{color:#fff}
+.bk .inv-meta h3{font:800 30px/1.1 var(--head);letter-spacing:4px;text-transform:uppercase;color:var(--accent);margin:0 0 4px}
+.bk .inv-body{padding:clamp(18px,3vw,32px)}
+.bk .inv-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;font-size:15px;line-height:1.55}
+.bk .paper .inv-body h4{font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--purple);margin:0 0 6px}
+.bk .inv-items,.bk .inv-sched{width:100%;border-collapse:collapse;font-size:15px}
+.bk .inv-items{margin-top:26px}
+.bk .inv-items th{font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--purple);text-align:left;padding:0 0 8px;border-bottom:2px solid var(--paper-ink)}
+.bk .inv-items th:last-child,.bk .inv-items td:last-child,.bk .inv-sched td:last-child{text-align:right;white-space:nowrap}
+.bk .inv-items td,.bk .inv-sched td{padding:10px 0;border-bottom:1px solid #e4dee7;vertical-align:top}
+.bk .inv-items tr.off td{color:var(--purple)}
+.bk .inv-split{display:grid;grid-template-columns:1fr minmax(240px,40%);gap:28px;margin-top:20px}
+.bk .inv-sched td span{display:block;font-size:13px;color:var(--paper-muted)}
+.bk .inv-sched td:last-child span{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.bk .inv-sched td:last-child span.ok{color:#1d6b3a}
+.bk .inv-tot .kv{border-bottom-color:#e4dee7}
+.bk .inv-tot .kv b{color:var(--paper-muted)}
+.bk .inv-tot .kv span,.bk .inv-tot .kv:first-child b{color:var(--paper-ink)}
+.bk .inv-tot .kv:first-child b,.bk .inv-tot .kv:first-child span{font-weight:800}
+.bk .inv-due{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#0e0b11;padding:14px 16px;margin-top:12px}
+.bk .inv-due b{font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:#c4bacb}
+.bk .inv-due span{font:800 26px var(--head);color:var(--accent)}
+.bk .paper .inv-state{text-align:right;font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:#a1281b;margin:8px 0 0}
+.bk .paper .inv-state.part{color:var(--purple)}.bk .paper .inv-state.ok{color:#1d6b3a}
+.bk .inv-note{margin-top:24px;font-size:14px;line-height:1.6;color:var(--paper-ink);background:#f8f5f9;border-left:4px solid var(--purple);padding:14px 18px}
+.bk .inv-actions{margin-top:16px;display:flex;gap:12px;flex-wrap:wrap}
+@media (max-width:700px){.bk .inv-cols{grid-template-columns:1fr}.bk .inv-split{grid-template-columns:1fr}.bk .inv-meta{text-align:left}}
 /* templates */
 .bk .paper.tplpane{background:var(--surface);color:var(--ink);border-top:3px solid var(--accent)}
 .bk .tplpane h3,.bk .tplpane label{color:var(--ink)}
@@ -388,8 +405,9 @@
 .bk .dsum .kv{border-bottom-color:#e2ded8}
 .bk .dsum .kv span{color:var(--paper-ink)}
 @media print{
-  .site-header,.site-footer,.page-head,.bk .tabs,.bk .nextstep,.bk #printInvoice,.bk #thanks,.skip{display:none!important}
+  .site-header,.site-footer,.page-head,.bk .tabs,.bk .nextstep,.bk .inv-actions,.bk #invoiceMsg,.bk #thanks,.skip{display:none!important}
   body{background:#fff}.bk .paper{padding:0}
+  .bk .inv-band,.bk .inv-due{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 
 /* contract view */
@@ -690,7 +708,8 @@
 
     <div class="pane hidden" id="pane-invoice" role="tabpanel" aria-labelledby="tab-invoice">
       <div class="paper" id="invoiceDoc"></div>
-      <p style="margin-top:16px"><button type="button" class="btn" id="printInvoice">Print or save as PDF</button></p>
+      <p class="inv-actions"><button type="button" class="btn" id="pdfInvoice">Download PDF invoice</button> <button type="button" class="btn ghost" id="printInvoice">Print</button></p>
+      <p class="msg" id="invoiceMsg" role="status"></p>
     </div>
 
     <div class="pane hidden" id="pane-contract" role="tabpanel" aria-labelledby="tab-contract">

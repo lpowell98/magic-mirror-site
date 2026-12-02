@@ -442,18 +442,50 @@ function selectTab(id){
 }
 const needLive=(el)=>{ if(live()) return true; $(el).innerHTML='<p class="intro">This is available once your booking is saved online. Please email inquiries@magicmirrorrentalservices.com.</p>'; return false; };
 
-/* Invoice */
+/* Invoice: same layout and numbers as the PDF invoice the back end emails (invoiceModel_ in Code.gs). */
 function drawInvoice(){
-  const b=S.cur, due=b.total-b.paid, ev=parseDay(b.date)||new Date(NaN), dueBy=new Date(ev); dueBy.setDate(dueBy.getDate()-14);
-  const kv=(k,v,c)=>`<div class="kv${c?" "+c:""}"><b>${k}</b><span>${v}</span></div>`;
-  $("invoiceDoc").innerHTML=`<div class="inv-head"><div><img src="/images/brand/logo.webp" alt="Magic Mirror Rental Services" width="116" height="71"><p style="margin:10px 0 0">Magic Mirror Rental Services<br>inquiries@magicmirrorrentalservices.com</p></div>
-    <div class="inv-meta"><h3 style="color:var(--paper-ink)">Invoice</h3><div>Invoice <b>#${b.id}</b></div><div>Issued <b>${esc(b.created||LONGDATE.format(new Date()))}</b></div><div>Status <b>${esc(b.status)}</b></div></div></div>
-    <div class="inv-cols"><div><h4>Bill to</h4>${esc(b.fn)} ${esc(b.ln)}<br>${esc(b.email||"")}<br>${esc(b.phone||"")}${b.street?"<br>"+esc(b.street):""}</div>
-    <div><h4>Event</h4>${esc(b.evName)}<br>${esc(isNaN(ev)?b.date:LONGDATE.format(ev))}, ${esc(b.start)}${b.end?" – "+esc(b.end):""}<br>${esc(b.vName)}<br>${esc(b.vAddr)} ${esc(b.vZip||"")}</div></div>
-    <table class="summary"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>${b.items.map(([n,p])=>`<tr><td>${esc(n)}</td><td>${money(p)}</td></tr>`).join("")}</tbody></table>
-    <div class="inv-tot">${kv("Subtotal",money(b.total))}${kv("Paid",money(b.paid))}${kv("Balance due",money(due),"big")}</div>
-    <p class="inv-note">A non-refundable ${money(CFG.deposit)} reservation fee is due when you sign your contract. The remaining balance is due by <b>${isNaN(dueBy)?"14 days before your event":LONGDATE.format(dueBy)}</b> (14 days before your event).</p>`;
+  const b=S.cur, total=+b.total||0, paid=+b.paid||0, due=Math.round((total-paid)*100)/100;
+  const ev=parseDay(b.date), dueBy=ev?new Date(ev):null; if(dueBy) dueBy.setDate(dueBy.getDate()-14);
+  const made=parseDay(b.created)||new Date(), late=dueBy&&dueBy<=made;
+  const SHORT=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",year:"numeric"});
+  const fee=Math.min(CFG.deposit,total), rest=Math.round((total-fee)*100)/100;
+  const sched=[["Reservation fee (non-refundable)","Due now to reserve your date",fee,paid>=fee-0.005]];
+  if(rest>0.005) sched.push(["Remaining balance",late?"Due now (your event is 14 days away or less)":dueBy?"Due by "+SHORT.format(dueBy):"Due 14 days before your event",rest,paid>=total-0.005]);
+  const state=due<=0.005?"Paid in full":paid>0.005?"Partly paid":"Payment due";
+  const time=[b.start,b.end].filter(Boolean).join(" – ");
+  const pays=(b.payments||[]);
+  $("invoiceDoc").innerHTML=`<div class="inv-band"><img src="/images/brand/logo.webp" alt="Magic Mirror Rental Services" width="116" height="71">
+      <div class="inv-meta"><h3>Invoice</h3><div>Invoice <b>#${esc(b.id)}</b></div><div>Issued <b>${esc(SHORT.format(made))}</b></div></div></div>
+    <div class="inv-body">
+    <div class="inv-cols">
+      <div><h4>From</h4><b>Magic Mirror Rental Services</b><br>Greater Boston, MA<br>inquiries@magicmirrorrentalservices.com</div>
+      <div><h4>Bill to</h4><b>${esc(b.fn)} ${esc(b.ln)}</b>${b.email?"<br>"+esc(b.email):""}${b.phone?"<br>"+esc(b.phone):""}${b.street?"<br>"+esc(b.street)+" "+esc(b.zip||""):""}</div>
+      <div><h4>Event</h4><b>${esc(b.evName)}</b><br>${esc(ev?LONGDATE.format(ev):b.date)}${time?"<br>"+esc(time):""}${b.vName?"<br>"+esc(b.vName):""}${b.vAddr?"<br>"+esc(b.vAddr)+" "+esc(b.vZip||""):""}</div>
+    </div>
+    <table class="inv-items"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>${b.items.map(([n,p])=>`<tr${p<0?' class="off"':""}><td>${esc(n)}</td><td>${money(p)}</td></tr>`).join("")}</tbody></table>
+    <div class="inv-split">
+      <div><h4>Payment schedule</h4><table class="inv-sched"><tbody>${sched.map(([l,d,a,ok])=>`<tr><td><b>${l}</b><span>${esc(d)}</span></td><td>${money(a)}<span class="${ok?"ok":""}">${ok?"Paid":"Open"}</span></td></tr>`).join("")}</tbody></table>
+      ${pays.length?`<h4 style="margin-top:20px">Payments received</h4><table class="inv-sched"><tbody>${pays.map(x=>`<tr><td>${esc(niceDate(x.date))} <span style="display:inline">· ${esc(x.method)}</span></td><td>${money(x.amount)}</td></tr>`).join("")}</tbody></table>`:""}</div>
+      <div><div class="inv-tot"><div class="kv"><b>Total</b><span>${money(total)}</span></div><div class="kv"><b>Paid to date</b><span>${money(paid)}</span></div></div>
+        <div class="inv-due"><b>Balance due</b><span>${money(Math.max(0,due))}</span></div><p class="inv-state ${due<=0.005?"ok":paid>0.005?"part":""}">${state}</p></div>
+    </div>
+    <p class="inv-note"><b>How to pay.</b> Pay securely by card from the Overview tab of this page. The ${money(CFG.deposit)} reservation fee is non-refundable and holds your date. Questions? Email inquiries@magicmirrorrentalservices.com.</p>
+    </div>`;
 }
+$("pdfInvoice").onclick=async()=>{
+  const btn=$("pdfInvoice"), msg=$("invoiceMsg"); msg.textContent=""; msg.classList.remove("err");
+  if(!live()){ msg.textContent="The PDF is available once your booking is saved online. You can still print this page."; return; }
+  btn.disabled=true; const was=btn.textContent; btn.textContent="Preparing PDF…";
+  try{
+    const r=await api(null,{action:"invoice",...auth()});
+    if(!r.ok) throw new Error(r.error==="TOO_MANY"?TOO_MANY:"We couldn't make the PDF just now. Please try again.");
+    const bin=atob(r.pdf), bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})), a=document.createElement("a");
+    a.href=url; a.download=r.name||("Invoice "+S.cur.id+".pdf"); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }catch(e){ msg.textContent=e.message; msg.classList.add("err"); }
+  finally{ btn.disabled=false; btn.textContent=was; }
+};
 $("printInvoice").onclick=()=>window.print();
 
 /* New wedding, birthday, holiday, graduation, baby shower and corporate collections (print-designs/): real artwork for each photo count, files <f>-<n>.webp.
@@ -784,6 +816,6 @@ async function startPay(amount,btn){
    to the booking system. Never runs on the live domain. ===== */
 if(/\.pages\.dev$|^localhost$|^127\./.test(location.hostname) && new URLSearchParams(location.search).get("demo")){
   S.demo=true;
-  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Silver Package",850]],total:850,paid:250,signedAt:"demo"},false);
+  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Mirror Me Booth - Silver Package",850],["Custom Design Print-out",75],["Additional Time (1 hour)",100],["Travel",12.75]],total:1037.75,paid:250,created:"12/02/2026 9:15 PM EST",payments:[{date:"12/02/2026",method:"Card (online)",amount:250}],signedAt:"demo"},false);
   const t=new URLSearchParams(location.search).get("demo"); if(TABS.some(x=>x[0]===t)) selectTab(t);
 }
