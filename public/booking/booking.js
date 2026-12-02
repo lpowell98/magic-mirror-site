@@ -454,20 +454,20 @@ function drawInvoice(){
   const state=due<=0.005?"Paid in full":paid>0.005?"Partly paid":"Payment due";
   const time=[b.start,b.end].filter(Boolean).join(" – ");
   const pays=(b.payments||[]);
-  $("invoiceDoc").innerHTML=`<div class="inv-band"><img src="/images/brand/logo.webp" alt="Magic Mirror Rental Services" width="116" height="71">
-      <div class="inv-meta"><h3>Invoice</h3><div>Invoice <b>#${esc(b.id)}</b></div><div>Issued <b>${esc(SHORT.format(made))}</b></div></div></div>
+  const card=(h,body)=>`<div><h4>${h}</h4>${body}</div>`;
+  $("invoiceDoc").innerHTML=`<div class="inv-band"><img src="/images/brand/logo.webp" alt="Magic Mirror Rental Services" width="96" height="59"><span class="inv-chip">Invoice #${esc(b.id)}</span></div>
     <div class="inv-body">
-    <div class="inv-cols">
-      <div><h4>From</h4><b>Magic Mirror Rental Services</b><br>Greater Boston, MA<br>inquiries@magicmirrorrentalservices.com</div>
-      <div><h4>Bill to</h4><b>${esc(b.fn)} ${esc(b.ln)}</b>${b.email?"<br>"+esc(b.email):""}${b.phone?"<br>"+esc(b.phone):""}${b.street?"<br>"+esc(b.street)+" "+esc(b.zip||""):""}</div>
-      <div><h4>Event</h4><b>${esc(b.evName)}</b><br>${esc(ev?LONGDATE.format(ev):b.date)}${time?"<br>"+esc(time):""}${b.vName?"<br>"+esc(b.vName):""}${b.vAddr?"<br>"+esc(b.vAddr)+" "+esc(b.vZip||""):""}</div>
+    <div class="inv-title"><h3>Invoice</h3><p>Issued <b>${esc(SHORT.format(made))}</b><br>Status <b>${state}</b></p></div>
+    <div class="inv-cards">
+      ${card("From","<b>Magic Mirror Rental Services</b><br>Greater Boston, MA<br>magicmirrorrentalservices.com")}
+      ${card("Bill to",`<b>${esc(b.fn)} ${esc(b.ln)}</b>${b.email?"<br>"+esc(b.email):""}${b.phone?"<br>"+esc(b.phone):""}${b.street?"<br>"+esc(b.street)+" "+esc(b.zip||""):""}`)}
+      ${card("Event",`<b>${esc(b.evName)}</b><br>${esc(ev?LONGDATE.format(ev):b.date)}${time?"<br>"+esc(time):""}${b.vName?"<br>"+esc(b.vName):""}${b.vAddr?"<br>"+esc(b.vAddr)+" "+esc(b.vZip||""):""}`)}
     </div>
-    <table class="inv-items"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>${b.items.map(([n,p])=>`<tr${p<0?' class="off"':""}><td>${esc(n)}</td><td>${money(p)}</td></tr>`).join("")}</tbody></table>
+    <table class="inv-tbl"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>${b.items.map(([n,p])=>`<tr${p<0?' class="off"':""}><td>${esc(n)}</td><td>${money(p)}</td></tr>`).join("")}</tbody></table>
     <div class="inv-split">
-      <div><h4>Payment schedule</h4><table class="inv-sched"><tbody>${sched.map(([l,d,a,ok])=>`<tr><td><b>${l}</b><span>${esc(d)}</span></td><td>${money(a)}<span class="${ok?"ok":""}">${ok?"Paid":"Open"}</span></td></tr>`).join("")}</tbody></table>
-      ${pays.length?`<h4 style="margin-top:20px">Payments received</h4><table class="inv-sched"><tbody>${pays.map(x=>`<tr><td>${esc(niceDate(x.date))} <span style="display:inline">· ${esc(x.method)}</span></td><td>${money(x.amount)}</td></tr>`).join("")}</tbody></table>`:""}</div>
-      <div><div class="inv-tot"><div class="kv"><b>Total</b><span>${money(total)}</span></div><div class="kv"><b>Paid to date</b><span>${money(paid)}</span></div></div>
-        <div class="inv-due"><b>Balance due</b><span>${money(Math.max(0,due))}</span></div><p class="inv-state ${due<=0.005?"ok":paid>0.005?"part":""}">${state}</p></div>
+      <table class="inv-tbl inv-sched"><thead><tr><th>Payment schedule</th><th></th></tr></thead><tbody>${sched.map(([l,d,a,ok])=>`<tr><td><b>${l}</b><span>${esc(d)}</span></td><td>${money(a)}<span class="flag${ok?" ok":""}">${ok?"Paid":"Open"}</span></td></tr>`).join("")}${pays.map(x=>`<tr class="rcv"><td>Received ${esc(SHORT.format(parseDay(x.date)||new Date()))} · ${esc(x.method)}</td><td>${money(x.amount)}</td></tr>`).join("")}</tbody></table>
+      <div><table class="inv-tbl"><thead><tr><th>Summary</th><th></th></tr></thead><tbody><tr><td><b>Total</b></td><td><b>${money(total)}</b></td></tr><tr><td>Paid to date</td><td>${money(paid)}</td></tr></tbody></table>
+        <div class="inv-due"><b>Balance due</b><span>${money(Math.max(0,due))}</span></div></div>
     </div>
     <p class="inv-note"><b>How to pay.</b> Pay securely by card from the Overview tab of this page. The ${money(CFG.deposit)} reservation fee is non-refundable and holds your date. Questions? Email inquiries@magicmirrorrentalservices.com.</p>
     </div>`;

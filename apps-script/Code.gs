@@ -758,66 +758,63 @@ function invoiceModel_(r, payments) {
   };
 }
 
+// "Packages" design: the site's black header and gold button, and the three purples of the
+// Bronze / Silver / Gold cards on the pricing page. Tables and inline styles only, for Google's PDF converter.
 function invoiceHtml_(m) {
-  const e = esc_, g = BRAND.gold, P = BRAND.purple, ink = BRAND.ink, mu = '#6b6170', line = '#e4dee7';
-  const lbl = t => `<div style="font-size:7.5pt;font-weight:bold;letter-spacing:1.5px;color:${P};margin:0 0 6px">${t}</div>`;
-  const stateColor = m.state === 'Paid in full' ? '#1d6b3a' : m.state === 'Partly paid' ? P : '#a1281b';
-  const row = (a, b, s) => `<tr><td style="padding:9px 0;border-bottom:1px solid ${line};${s || ''}">${a}</td><td align="right" style="padding:9px 0;border-bottom:1px solid ${line};white-space:nowrap;${s || ''}">${b}</td></tr>`;
-  const pays = m.payments.length ? `<div style="margin-top:22px">${lbl('PAYMENTS RECEIVED')}
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9.5pt">
-    ${m.payments.map(p => row(e(longDate_(p.date)) + ` <span style="color:${mu}">· ${e(p.method)}</span>`, money_(p.amount))).join('')}</table></div>` : '';
-  return `<html><head><meta charset="utf-8"></head>
-<body style="margin:0;font-family:Montserrat,'Helvetica Neue',Arial,sans-serif;font-size:10pt;line-height:1.45;color:${ink}">
-<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#0e0b11">
-  <tr><td style="padding:22px 36px;vertical-align:middle"><img src="data:image/png;base64,${LOGO_PNG_B64}" width="140" height="86" alt="Magic Mirror Rental Services"></td>
-  <td align="right" style="padding:22px 36px;vertical-align:middle;color:#c4bacb;font-size:9pt;line-height:1.7">
-    <div style="color:${g};font-size:26pt;font-weight:bold;letter-spacing:4px;line-height:1.1;margin-bottom:6px">INVOICE</div>
-    Invoice <b style="color:#fff">#${e(m.number)}</b><br>Issued <b style="color:#fff">${e(m.issued)}</b></td></tr>
-  <tr><td colspan="2" style="background:${g};height:4px;font-size:1px;line-height:1px">&nbsp;</td></tr>
-</table>
-<div style="padding:26px 36px 0">
+  const e = esc_, G = BRAND.gold, ink = BRAND.ink, mu = '#5c5262', line = '#e4dee7';
+  const F = "font-family:Montserrat,'Helvetica Neue',Arial,sans-serif";
+  const tiers = [['#b089c4', ink, '#2e2333'], ['#884c9e', '#ffffff', '#f0e4f4'], [BRAND.purpleDeep, '#ffffff', '#e6d4ea']];
+  const cards = [
+    ['From', `<b>${CONFIG.BUSINESS}</b><br>Greater Boston, MA<br>magicmirrorrentalservices.com`],
+    ['Bill to', m.client.map((x, i) => i ? e(x) : `<b>${e(x)}</b>`).join('<br>')],
+    ['Event', `<b>${e(m.event)}</b><br>${e(m.date)}${m.time ? '<br>' + e(m.time) : ''}${m.venue.map(x => '<br>' + e(x)).join('')}`]];
+  const row = (a, b, s) => `<tr><td style="padding:7px 0;border-bottom:1px solid ${line};${s || ''}">${a}</td><td align="right" style="padding:7px 0 7px 12px;border-bottom:1px solid ${line};white-space:nowrap;${s || ''}">${b}</td></tr>`;
+  const head = (a, b) => `<tr><td style="padding:0 0 6px;border-bottom:2px solid ${ink};font-size:9.5pt;font-weight:bold">${a}</td><td align="right" style="padding:0 0 6px;border-bottom:2px solid ${ink};font-size:9.5pt;font-weight:bold">${b}</td></tr>`;
+  const flag = ok => `<span style="font-size:7pt;font-weight:bold;letter-spacing:1px;color:${ok ? '#1d6b3a' : BRAND.purple}">${ok ? 'PAID' : 'OPEN'}</span>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:Montserrat;font-weight:100 900;src:url(${BRAND.site}assets/fonts/montserrat-latin.woff2) format("woff2")}</style></head>
+<body style="margin:0;${F};font-size:9.5pt;line-height:1.45;color:${ink};background:#ffffff">
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#000000"><tr>
+  <td style="padding:14px 36px;vertical-align:middle"><img src="data:image/png;base64,${LOGO_PNG_B64}" width="96" height="59" alt="Magic Mirror Rental Services"></td>
+  <td align="right" style="padding:14px 36px;vertical-align:middle"><span style="display:inline-block;background:${G};color:#0e0b11;font-weight:bold;font-size:9.5pt;padding:8px 14px">Invoice #${e(m.number)}</span></td></tr></table>
+
+<div style="padding:22px 36px 20px">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
-  <td width="34%" valign="top" style="padding-right:18px">${lbl('FROM')}<b>${CONFIG.BUSINESS}</b><br>Greater Boston, MA<br>${CONFIG.REPLY_TO}<br>magicmirrorrentalservices.com</td>
-  <td width="33%" valign="top" style="padding-right:18px">${lbl('BILL TO')}${m.client.map((x, i) => i ? e(x) : `<b>${e(x)}</b>`).join('<br>')}</td>
-  <td width="33%" valign="top">${lbl('EVENT')}<b>${e(m.event)}</b><br>${e(m.date)}${m.time ? '<br>' + e(m.time) : ''}${m.venue.map(x => '<br>' + e(x)).join('')}</td>
+  <td valign="bottom" style="font-size:24pt;font-weight:900;line-height:1">Invoice</td>
+  <td valign="bottom" align="right" style="font-size:9pt;color:${mu};line-height:1.6">Issued <b style="color:${ink}">${e(m.issued)}</b><br>Status <b style="color:${ink}">${e(m.state)}</b></td></tr></table>
+
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;margin-top:16px"><tr>
+${cards.map((c, i) => `${i ? '<td width="8" style="font-size:1px">&nbsp;</td>' : ''}<td valign="top" style="background:${tiers[i][0]};padding:12px 14px;font-size:8.5pt;line-height:1.5;color:${tiers[i][2]};word-wrap:break-word">
+  <div style="font-size:10pt;font-weight:bold;color:${tiers[i][1]};margin-bottom:4px">${c[0]}</div>${c[1].replace(/<b>/g, `<b style="color:${tiers[i][1]}">`)}</td>`).join('')}
 </tr></table>
 
-<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:26px;font-size:10pt">
-  <tr><td style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:7.5pt;font-weight:bold;letter-spacing:1.5px;color:${P}">DESCRIPTION</td>
-      <td align="right" style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:7.5pt;font-weight:bold;letter-spacing:1.5px;color:${P}">AMOUNT</td></tr>
-  ${m.items.map(i => row(e(i[0]), money_(i[1]), i[1] < 0 ? 'color:' + P : '')).join('')}
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px">
+  ${head('Description', 'Amount')}
+  ${m.items.map(i => row(e(i[0]), money_(i[1]), i[1] < 0 ? 'color:' + BRAND.purple : '')).join('')}
 </table>
 
-<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:14px"><tr>
-  <td valign="top" style="padding-right:28px">
-    ${lbl('PAYMENT SCHEDULE')}
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9.5pt">
-    ${m.schedule.map(s => row(`<b>${e(s.label)}</b><br><span style="color:${mu}">${e(s.due)}</span>`,
-      money_(s.amount) + `<br><span style="font-size:8pt;font-weight:bold;color:${s.paid ? '#1d6b3a' : mu}">${s.paid ? 'PAID' : 'OPEN'}</span>`)).join('')}
-    </table>${pays}
-  </td>
-  <td width="42%" valign="top">
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:10pt">
-      ${row('Total', money_(m.total), 'font-weight:bold')}
-      ${row('Paid to date', money_(m.paid))}
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:18px"><tr>
+  <td valign="top" style="padding-right:24px">
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9pt">
+      ${head('Payment schedule', '')}
+      ${m.schedule.map(s => row(`<b>${e(s.label)}</b><br><span style="color:${mu};font-size:8pt">${e(s.due)}</span>`, money_(s.amount) + '<br>' + flag(s.paid))).join('')}
+      ${m.payments.map(p => row(`<span style="color:${mu}">Received ${e(longDate_(p.date).replace(/^\w+, /, ''))} · ${e(p.method)}</span>`, `<span style="color:${mu}">${money_(p.amount)}</span>`)).join('')}
+    </table></td>
+  <td width="38%" valign="top">
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+      ${head('Summary', '')}
+      ${row('<b>Total</b>', '<b>' + money_(m.total) + '</b>')}${row('Paid to date', money_(m.paid))}
     </table>
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:12px;background:#0e0b11">
-      <tr><td style="padding:14px 16px;color:#c4bacb;font-size:8pt;font-weight:bold;letter-spacing:1.5px">BALANCE DUE</td>
-          <td align="right" style="padding:14px 16px;color:${g};font-size:19pt;font-weight:bold;white-space:nowrap">${money_(Math.max(0, m.balance))}</td></tr>
-    </table>
-    <div style="margin-top:8px;text-align:right;font-size:8pt;font-weight:bold;letter-spacing:1.5px;color:${stateColor}">${e(m.state.toUpperCase())}</div>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:10px;background:${BRAND.purpleDeep}"><tr>
+      <td style="padding:12px 14px;color:#e6d4ea;font-size:9pt;font-weight:bold">Balance due</td>
+      <td align="right" style="padding:12px 14px;color:${G};font-size:18pt;font-weight:900;white-space:nowrap">${money_(Math.max(0, m.balance))}</td></tr></table>
   </td></tr></table>
 
-<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:26px;background:#f8f5f9">
-  <tr><td style="border-left:4px solid ${P};padding:14px 18px;font-size:9pt;line-height:1.6">
-    <b>How to pay.</b> Pay securely by card from your booking at <b>magicmirrorrentalservices.com/booking</b>
-    (booking ID <b>${e(m.number)}</b> and your last name), or use the button in any of our emails.
-    The ${money_(CONFIG.DEPOSIT)} reservation fee is non-refundable and holds your date. Questions? Email ${CONFIG.REPLY_TO}.
-  </td></tr></table>
-
-<p style="margin:26px 0 0;padding-top:12px;border-top:1px solid ${line};font-size:8pt;color:${mu}">
-  ${CONFIG.BUSINESS} · Serving Greater Boston since 2019 · <span style="color:${P};font-weight:bold">Thank you for choosing Magic Mirror.</span></p>
-</div></body></html>`;
+<p style="margin:18px 0 0;font-size:8.5pt;line-height:1.55;color:${mu}"><b style="color:${ink}">How to pay.</b> Pay by card from your booking at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b> (booking ID ${e(m.number)} and your last name). The ${money_(CONFIG.DEPOSIT)} reservation fee is non-refundable and holds your date. Questions? ${CONFIG.REPLY_TO}</p>
+</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#000000"><tr>
+  <td style="padding:12px 36px;color:#b089c4;font-size:8.5pt;font-weight:bold">Providing the magic for your next event.</td>
+  <td align="right" style="padding:12px 36px;color:#c4bacb;font-size:8pt">${CONFIG.REPLY_TO} · magicmirrorrentalservices.com</td></tr></table>
+</body></html>`;
 }
 
 function invoicePdf_(r, payments) {
