@@ -856,6 +856,13 @@ function getInvoice_(b, f) {
   return { ok: true, name: pdf.getName(), pdf: Utilities.base64Encode(pdf.getBytes()) };
 }
 
+// Dashboard: the same invoice PDF for any booking. { name, pdf: base64 }
+function adminInvoicePdf(id) {
+  guard_();
+  const pdf = invoicePdf_(sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0]);
+  return { name: pdf.getName(), pdf: Utilities.base64Encode(pdf.getBytes()) };
+}
+
 /* ---------------- Template, details, messages ---------------- */
 
 const clip_ = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -1353,7 +1360,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {

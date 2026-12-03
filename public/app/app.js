@@ -390,6 +390,7 @@ function openBooking(id,keep,focus){
     <div class="sec" id="pays"><h3>Payments</h3>
       <div class="money"><div><b>${money(b.total)}</b><span>Total</span></div><div><b>${money(b.paid)}</b><span>Paid</span></div><div><b class="${bal(b)>0?"owe":""}">${money(bal(b))}</b><span>Balance</span></div></div>
       ${pays.length?`<table class="paytbl" style="margin-bottom:10px"><tbody>${pays.map(p=>`<tr style="cursor:default"><td>${esc(p.date)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}</tbody></table>`:""}
+      <div class="btns" style="margin-bottom:12px"><button type="button" class="btn ghost" id="bInvoice">Download invoice PDF</button></div>
       <form class="f" id="payForm">
         <label style="flex:1 1 100px">Amount<input type="number" id="pAmt" name="payment-amount" min="0.01" step="0.01" inputmode="decimal" style="width:100%" required value="${bal(b)>0?bal(b):""}"></label>
         <label style="flex:1 1 150px">Method<select id="pMethod" style="width:100%">${METHODS.map(x=>`<option>${x}</option>`).join("")}</select></label>
@@ -440,6 +441,13 @@ function openBooking(id,keep,focus){
   document.querySelectorAll(".dStaff").forEach(c=>c.onchange=()=>busy(c,async()=>{
     const v=[...document.querySelectorAll(".dStaff:checked")].map(x=>x.value).join(", ");
     setData(await run("adminUpdate",id,{staff:v})); toast(v?"Staff: "+v:"Staff cleared"); }));
+  $("bInvoice").onclick=async e=>{ const btn=e.currentTarget, was=btn.textContent; btn.disabled=true; btn.textContent="Preparing PDF…";
+    try{ const r=await run("adminInvoicePdf",id);
+      const bin=atob(r.pdf), bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+      const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})), a=document.createElement("a");
+      a.href=url; a.download=r.name||`Invoice ${id}.pdf`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(err){ toast(/Unknown action/.test(err.message)?"The invoice download needs the latest Google Script version.":"Couldn't make the PDF: "+err.message); }
+    btn.disabled=false; btn.textContent=was; };
   $("payForm").onsubmit=e=>{ e.preventDefault(); const btn=e.submitter||e.target.querySelector("button");
     const [py,pm,pd]=($("pDate").value||"").split("-");
     busy(btn,async()=>{ setData(await run("adminAddPayment",id,{amount:$("pAmt").value,method:$("pMethod").value,date:py?`${pm}/${pd}/${py}`:"",note:$("pNote").value})); toast("Payment added"); }); };
