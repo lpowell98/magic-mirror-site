@@ -188,7 +188,7 @@ function portalCode_(b) {
   const code = code6_();
   cache.put('pcode:' + id, JSON.stringify({ h: sha_(code), tries: 0 }), 600);
   cache.put('pcodeSent:' + id, '1', 60);
-  sendMail_({ to: f.r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `Your booking code: ${code}`, preheader: 'It expires in 10 minutes.',
+  sendMail_({ to: f.r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `${code} is your Magic Mirror Booking code`, preheader: 'It expires in 10 minutes.',
     htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(f.r[COL.FN - 1])}, here's your code.`, 'Enter it on our website to open your booking.') +
       eCode_(code) + eSmall_("It expires in 10 minutes. If you didn't ask for it, you can ignore this email.") +
       eSmall_('Or skip the code and use this button:') + portalLink_(f.r, 'Open your booking') });
@@ -494,16 +494,22 @@ function eSteps_(r) {
     }).join('') + '</table>';
 }
 
-// "Saturday, January 24, 2027" from a Date or an MM/dd/yyyy string.
-function longDate_(v) {
+// Formats a Date or an MM/dd/yyyy string; anything else comes back as it was.
+function fmtDay_(v, fmt) {
   let d = v;
   if (!(v instanceof Date)) {
     const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v || '').trim());
     if (!m) return String(v || '');
     d = new Date(Date.UTC(+m[3], +m[1] - 1, +m[2], 17));   // midday in Boston, so the day never shifts
   }
-  return Utilities.formatDate(d, CONFIG.TZ, 'EEEE, MMMM d, yyyy');
+  return Utilities.formatDate(d, CONFIG.TZ, fmt);
 }
+// "Saturday, January 24, 2027"
+function longDate_(v) { return fmtDay_(v, 'EEEE, MMMM d, yyyy'); }
+// "January 24" (client email subjects)
+function monthDay_(v) { return fmtDay_(v, 'MMMM d'); }
+// "Sat Jan 24" (owner email subjects)
+function shortDay_(v) { return fmtDay_(v, 'EEE MMM d'); }
 // "$1,250.00"
 function money_(n) {
   const s = Math.abs(Number(n) || 0).toFixed(2).split('.');
@@ -578,7 +584,7 @@ function notifyOwner_(id, b, p, milesNote, milesChecked) {
   const ss = SpreadsheetApp.getActive(), e = esc_;
   sendMail_({
     to: CONFIG.NOTIFY,
-    subject: `New booking #${id}: ${b.evName} on ${b.date}`,
+    subject: `New Booking: ${b.evName}, ${shortDay_(b.date)}, ${money_(p.total)} (Booking #${id})`,
     preheader: `${b.fn} ${b.ln} · ${longDate_(b.date)} · ${money_(p.total)}`,
     htmlBody: eHead_(`New booking #${id} &nbsp;${eTag_('Unconfirmed', true)}`, e(b.evName)) +
       eFacts_([['Date', e(longDate_(b.date))], ['Time', e(b.start) + (b.end ? ' – ' + e(b.end) : '')],
@@ -595,7 +601,7 @@ function confirmClient_(id, b, p, r) {
   sendMail_({
     to: b.email,
     replyTo: CONFIG.REPLY_TO,
-    subject: `Your booking request #${id} – ${CONFIG.BUSINESS}`,
+    subject: `${b.fn}, we can't wait to be part of ${monthDay_(b.date)}! (Booking #${id})`,
     preheader: `We've received your request for ${longDate_(b.date)}. Here's what happens next.`,
     htmlBody: eHead_('Booking request received', `Thank you, ${esc_(b.fn)}.`,
         `We've received your request for <b style="color:${EM.ink}">${esc_(b.evName)}</b> and will confirm it shortly.`) +
@@ -715,14 +721,14 @@ function signContract_(b, f) {
   sh.getRange(f.index, COL.SIGNER, 1, 2).setNumberFormat('@');
   sh.getRange(f.index, COL.SIGNED_AT, 1, 5).setValues([[now, txt_(name + ' (' + title + ')'), txt_(ip), file.getUrl(), b.modelRelease ? 'Yes' : 'No']]);
 
-  const subj = `Signed contract #${id} – ${CONFIG.BUSINESS}`;
+  const subj = `${f.r[COL.FN - 1]}, your date is locked in! Signed copy inside (Booking #${id})`;
   sendMail_({ to: f.r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS, subject: subj,
     preheader: 'Your signed copy is attached for your records.',
     htmlBody: eHead_('Contract signed', `Thank you, ${esc_(f.r[COL.FN - 1])}.`, 'Your contract is signed and a copy is attached to this email for your records.') +
       eEventFacts_(f.r, [['Signed', esc_(stamp) + ' by ' + esc_(name)]]) +
       portalLink_(f.r, 'View your booking') + eSub_('Your progress') + eSteps_(Object.assign(f.r.slice(), { [COL.SIGNED_AT - 1]: now })) + eSign_(),
     attachments: [pdf] });
-  sendMail_({ to: CONFIG.NOTIFY, subject: `Contract signed: #${id} ${f.r[COL.EVNAME - 1]}`,
+  sendMail_({ to: CONFIG.NOTIFY, subject: `Contract signed: ${f.r[COL.EVNAME - 1]}, ${shortDay_(f.r[COL.DATE - 1])} (Booking #${id})`,
     preheader: `${name} signed at ${stamp}`,
     htmlBody: eHead_(`Contract signed &nbsp;${eTag_('Signed')}`, esc_(f.r[COL.EVNAME - 1])) +
       eEventFacts_(f.r, [['Signed by', esc_(name)], ['When', esc_(stamp)]]) +
@@ -891,7 +897,7 @@ function saveTemplate_(b, f) {
   const sh = sheet_('Bookings');
   sh.getRange(f.index, COL.TEMPLATE, 1, 2).setNumberFormat('@').setValues([[txt_(t), txt_(text)]]);
   sendMail_({ to: CONFIG.NOTIFY, replyTo: f.r[COL.EMAIL - 1],
-    subject: `Template chosen: #${f.r[0]} ${f.r[COL.EVNAME - 1]}`,
+    subject: `Print design chosen (${t}): ${f.r[COL.EVNAME - 1]} (Booking #${f.r[0]})`,
     preheader: `${f.r[COL.FN - 1]} ${f.r[COL.LN - 1]} chose ${t}`,
     htmlBody: eHead_('Print template chosen', esc_(f.r[COL.EVNAME - 1])) +
       eEventFacts_(f.r, [['Client', esc_(f.r[COL.FN - 1] + ' ' + f.r[COL.LN - 1])], ['Template', esc_(t)], ['Print text', esc_(text) || '(none)']]) +
@@ -908,7 +914,7 @@ function saveDetails_(b, f) {
   sh.getRange(f.index, COL.ONSITE_NAME, 1, 4).setNumberFormat('@').setValues([[txt_(name), txt_(phone), txt_(clip_(b.guests, 20)), txt_(clip_(b.setupNotes, 2000))]]);
   sh.getRange(f.index, COL.DETAILS_AT).setNumberFormat('MM/dd/yyyy h:mm am/pm').setValue(now);
   sendMail_({ to: CONFIG.NOTIFY, replyTo: f.r[COL.EMAIL - 1],
-    subject: `Details confirmed: #${f.r[0]} ${f.r[COL.EVNAME - 1]}`,
+    subject: `Details confirmed: ${f.r[COL.EVNAME - 1]}, ${shortDay_(f.r[COL.DATE - 1])} (Booking #${f.r[0]})`,
     preheader: `On-site contact: ${name}`,
     htmlBody: eHead_('Event details confirmed', esc_(f.r[COL.EVNAME - 1])) +
       eEventFacts_(f.r, [['On-site', esc_(name) + '<br>' + esc_(phone)], ['Guests', esc_(clip_(b.guests, 20)) || 'Not given'],
@@ -974,7 +980,7 @@ function addMessage_(b, f) {
 function ownerMessageAlert_(r, msgs) {
   const name = r[COL.FN - 1] + ' ' + r[COL.LN - 1], many = msgs.length > 1;
   sendMail_({ to: CONFIG.NOTIFY, replyTo: r[COL.EMAIL - 1],
-    subject: `${many ? msgs.length + ' messages' : 'Message'} from ${name} (booking #${r[0]})`,
+    subject: `${many ? msgs.length + ' new messages' : 'New message'} from ${name}, ${r[COL.EVNAME - 1]} (Booking #${r[0]})`,
     preheader: msgs[msgs.length - 1].text.slice(0, 90),
     htmlBody: eHead_(`Message · booking #${esc_(r[0])}`, `${esc_(name)} wrote:`) +
       msgs.map(m => (many ? eSmall_(esc_(fmtStamp_(m.at))) : '') +
@@ -1206,7 +1212,7 @@ function adminEditBooking(id, f, opts) {
 function notifyEdited_(r, res) {
   const v = bookingView_(r), bal = v.total - v.paid;
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-    subject: res.resign ? `Please sign your updated contract (booking #${r[0]})` : `Your booking #${r[0]} has been updated`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
+    subject: res.resign ? `Please sign your updated contract for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})` : `We updated your Booking for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
     htmlBody: eHead_(res.resign ? 'Action needed' : 'Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
         'Here are your booking details as they stand now. Your updated invoice is attached as a PDF.' +
         (res.resign ? ' Because the details changed, please sign the updated contract.' : '')) +
@@ -1223,7 +1229,7 @@ function notifyStaff_(r, staffList) {
   String(staffList || '').split(',').map(s => s.trim()).filter(n => n && before.indexOf(n) === -1).forEach(n => {
     const s = CONFIG.STAFF.find(x => x.name === n);
     if (!s || !s.email || s.email.toLowerCase() === CONFIG.OWNER_EMAIL.toLowerCase()) return;   // no email to yourself
-    sendMail_({ to: s.email, subject: `You're assigned: ${r[COL.EVNAME - 1]} on ${fmtDate_(r[COL.DATE - 1])} (#${r[0]})`,
+    sendMail_({ to: s.email, subject: `You're working ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
       preheader: `${longDate_(r[COL.DATE - 1])} at ${r[COL.VNAME - 1]}`,
       htmlBody: eHead_("You're on the team", `Hi ${esc_(n.split(' ')[0])}, you're working ${esc_(r[COL.EVNAME - 1])}.`) +
         eFacts_([['Date', esc_(longDate_(r[COL.DATE - 1]))], ['Event', `${esc_(fmtTime_(r[COL.START - 1]))} – ${esc_(fmtTime_(r[COL.END - 1]))}`],
@@ -1366,7 +1372,7 @@ function sendReply_(id, text, via) {
 function replyEmail_(r, text) {
   const id = r[0];
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-    subject: `New message about your booking #${id}`,
+    subject: `New message about your ${monthDay_(r[COL.DATE - 1])} event (Booking #${id})`,
     preheader: text.slice(0, 90),
     htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(r[COL.FN - 1])},`) + eP_(esc_(text).replace(/\n/g, '<br>')) +
       eSign_().replace('See you soon', 'Thanks') + `<div style="height:24px"></div>` +
@@ -1566,7 +1572,7 @@ function nudgeUnanswered_() {
       props.getProperty('nudged:' + m.id) !== String(m.ts);
   });
   if (!due.length) return;
-  sendMail_({ to: CONFIG.NOTIFY, subject: `${due.length === 1 ? 'A client message is' : due.length + ' client messages are'} waiting for a reply`,
+  sendMail_({ to: CONFIG.NOTIFY, subject: due.length === 1 ? `${by[due[0].id][COL.FN - 1]} ${by[due[0].id][COL.LN - 1]} is waiting for your reply` : `${due.length} clients are waiting for your reply`,
     preheader: 'Waiting more than a day.',
     htmlBody: eHead_('Waiting for a reply', 'These messages are more than a day old.') +
       due.map(m => { const r = by[m.id];
@@ -1587,19 +1593,19 @@ function adminResend(id, kind) {
   guard_();
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
   const bal = num_(r[COL.TOTAL - 1]) - num_(r[COL.PAID - 1]);
-  const fn = esc_(r[COL.FN - 1]);
+  const fn = esc_(r[COL.FN - 1]), day = monthDay_(r[COL.DATE - 1]);
   // [subject, label, headline, body, button]
   const ask = {
-    portal:   ['Your booking with ' + CONFIG.BUSINESS, 'Your booking', `Hi ${fn}, here's your booking.`, 'Use the button below to see your booking, invoice and next steps any time.', 'Open your booking'],
-    contract: ['Please sign your contract', 'Action needed', `${fn}, your contract is ready.`, 'Open your booking and go to the Contract tab to read and sign it. It only takes a minute.', 'Sign your contract'],
-    template: ['Choose your print template', 'Action needed', `${fn}, choose your print design.`, 'Pick the design for your photo print-outs and add the names or date you want on them. Open your booking and go to the Choose Template tab.', 'Choose your design'],
-    details:  ['Please confirm your event details', 'Action needed', `${fn}, please confirm your event details.`, "Tell us your on-site contact, guest count and any setup notes so we arrive ready. Open your booking and go to the Confirm Details tab.", 'Confirm details'],
-    invoice:  [`Invoice #${r[0]}`, `Invoice #${esc_(r[0])}`, `Hi ${fn}, here's your invoice.`, `Your invoice is attached as a PDF. ${bal > 0.005 ? 'Balance due: <b>' + money_(bal) + '</b>.' : 'Your booking is paid in full. Thank you!'} You can also view or download it from the Invoice tab of your booking.`, 'Open your booking'],
-    payment:  ['Payment reminder', 'Payment reminder', `Hi ${fn}, a quick reminder.`, eAmount_('Remaining balance', bal, 'Due 14 days before your event'), 'Pay your balance']
+    portal:   [`Your Magic Mirror Booking for ${day}`, 'Your booking', `Hi ${fn}, here's your booking.`, 'Use the button below to see your booking, invoice and next steps any time.', 'Open your booking'],
+    contract: ['Your contract is ready to sign', 'Action needed', `${fn}, your contract is ready.`, 'Open your booking and go to the Contract tab to read and sign it. It only takes a minute.', 'Sign your contract'],
+    template: [`Please choose your print design for ${day}`, 'Action needed', `${fn}, choose your print design.`, 'Pick the design for your photo print-outs and add the names or date you want on them. Open your booking and go to the Choose Template tab.', 'Choose your design'],
+    details:  [`Please confirm your event details for ${day}`, 'Action needed', `${fn}, please confirm your event details.`, "Tell us your on-site contact, guest count and any setup notes so we arrive ready. Open your booking and go to the Confirm Details tab.", 'Confirm details'],
+    invoice:  [`Your invoice for ${day}`, `Invoice #${esc_(r[0])}`, `Hi ${fn}, here's your invoice.`, `Your invoice is attached as a PDF. ${bal > 0.005 ? 'Balance due: <b>' + money_(bal) + '</b>.' : 'Your booking is paid in full. Thank you!'} You can also view or download it from the Invoice tab of your booking.`, 'Open your booking'],
+    payment:  [`Reminder: ${money_(bal)} balance due before ${day}`, 'Payment reminder', `Hi ${fn}, a quick reminder.`, eAmount_('Remaining balance', bal, 'Due 14 days before your event'), 'Pay your balance']
   }[kind];
   if (!ask) throw new Error('Unknown email type');
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-    subject: `${ask[0]} (booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
+    subject: `${ask[0]} (Booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
     htmlBody: eHead_(ask[1], ask[2]) + (kind === 'payment' ? ask[3] : eP_(ask[3])) + portalLink_(r, ask[4]) + eEventFacts_(r) +
       (kind === 'payment' ? eSmall_('Questions about your balance? Just reply to this email.') : eSub_('Your progress') + eSteps_(r)) + eSign_(),
     attachments: kind === 'invoice' || kind === 'payment' ? invoiceAttach_(r) : [] });
@@ -1666,7 +1672,7 @@ function adminApi_(a) {
       const code = code6_();
       cache.put('code:' + email, JSON.stringify({ h: sha_(code), tries: 0 }), 600);
       cache.put('codeSent:' + email, '1', 45);
-      sendMail_({ to: email, subject: `Your dashboard sign-in code: ${code}`, preheader: 'It expires in 10 minutes.',
+      sendMail_({ to: email, subject: `${code} is your dashboard sign-in code`, preheader: 'It expires in 10 minutes.',
         htmlBody: eHead_('Dashboard', 'Your sign-in code') + eCode_(code) +
           eSmall_("It expires in 10 minutes. If you didn't try to sign in, you can ignore this email.") });
     }
@@ -1888,13 +1894,13 @@ function applySession_(s) {
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
   const bal = num_(r[COL.TOTAL - 1]) - num_(r[COL.PAID - 1]);
   const full = bal <= 0.005;
-  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `Payment received – booking #${id}`,
+  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `Thank you, ${r[COL.FN - 1]}! Your ${money_(amt)} payment is in (Booking #${id})`,
     preheader: `${money_(amt)} received. ` + (full ? 'Your booking is paid in full.' : `Remaining balance: ${money_(bal)}.`),
     htmlBody: eHead_('Payment received', `Thank you, ${esc_(r[COL.FN - 1])}.`, `We've received your payment for <b style="color:${EM.ink}">${esc_(r[COL.EVNAME - 1])}</b>.`) +
       eAmount_('Amount paid', amt, full ? 'Your booking is paid in full' : `Remaining balance ${money_(bal)}, due 14 days before your event`) +
       eEventFacts_(r) + eSmall_('Your updated invoice is attached.') + portalLink_(r, 'View your booking') + eSign_(),
     attachments: invoiceAttach_(r) });
-  sendMail_({ to: CONFIG.NOTIFY, subject: `Stripe payment $${amt.toFixed(2)} – #${id} ${r[COL.EVNAME - 1]}${s.livemode ? '' : ' (TEST)'}`,
+  sendMail_({ to: CONFIG.NOTIFY, subject: `${s.livemode ? '' : '(TEST) '}Paid online: ${money_(amt)} from ${r[COL.FN - 1]} ${r[COL.LN - 1]}, ${r[COL.EVNAME - 1]} (Booking #${id})`,
     preheader: `${r[COL.FN - 1]} ${r[COL.LN - 1]} paid ${money_(amt)} online`,
     htmlBody: eHead_(`Payment received${s.livemode ? '' : ' &nbsp;' + eTag_('Test mode', true)}`, `${esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])} paid ${money_(amt)}`) +
       eEventFacts_(r, [['Status', esc_(String(r[COL.STATUS - 1]))], ['Paid so far', money_(num_(r[COL.PAID - 1]))], ['Balance', full ? 'Paid in full' : money_(bal)]]) +
@@ -2023,7 +2029,7 @@ function dueReminders_() {
   const add = (r, kind, to, subject, body, o) => {
     if ((r[0] + '|' + kind) in sent || !to) return;
     o = o || {};
-    out.push({ id: r[0], kind, to, subject: o.plainSubject ? subject : `${subject} (booking #${r[0]})`, html: body,
+    out.push({ id: r[0], kind, to, subject: o.plainSubject ? subject : `${subject} (Booking #${r[0]})`, html: body,
       pre: o.pre || `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`, code: !!o.code });
   };
   rows_().forEach(r => {
@@ -2035,11 +2041,12 @@ function dueReminders_() {
     const client = String(r[COL.EMAIL - 1]), fn = esc_(r[COL.FN - 1]);
     const tail = (btn, steps) => portalLink_(r, btn) + eEventFacts_(r) + (steps ? eSub_('Your progress') + eSteps_(r) : '') + eSign_();
     const when = until === 0 ? 'today' : until === 1 ? 'tomorrow' : 'in ' + until + ' days';
+    const day = monthDay_(r[COL.DATE - 1]), owed = money_(bal);
 
     if (AUTOMATIONS.contractReminder && !imported && until > 0 && !r[COL.SIGNED_AT - 1]) {
       const made = dayNum_(r[COL.CREATED - 1]);
       if (made !== null && today - made >= 3)
-        add(r, 'contract', client, 'Reminder: please sign your contract',
+        add(r, 'contract', client, 'Your contract is ready to sign',
           eHead_('Friendly reminder', `${fn}, your contract is waiting.`,
             'Your contract is still waiting for your signature. Open your booking and go to the Contract tab to sign it. It only takes a minute.') +
           tail('Sign your contract', true));
@@ -2047,59 +2054,59 @@ function dueReminders_() {
     // Second contract nudge, then template and event-details nudges, while the event is still ahead.
     if (!imported && status !== 'Completed' && until >= 1) {
       if (AUTOMATIONS.contractReminder && until <= 14 && !r[COL.SIGNED_AT - 1])
-        add(r, 'contract14', client, 'Reminder: please sign your contract',
+        add(r, 'contract14', client, `Please sign your contract before ${day}`,
           eHead_('Friendly reminder', `${fn}, your event is ${when}.`,
             'Your contract still needs your signature. Open your booking and go to the Contract tab to sign it. It only takes a minute.') +
           tail('Sign your contract', true));
       // Only for clients who chose the Template Design print and haven't picked a design yet.
       const tplPrint = String(r[COL.PRINT - 1]) === CONFIG.PRINTS.tpl[0];
       if (AUTOMATIONS.templateReminder && tplPrint && !String(r[COL.TEMPLATE - 1] || '').trim()) {
-        const tpl = kind => add(r, kind, client, 'Choose your print design',
+        const tpl = (kind, subj) => add(r, kind, client, subj,
           eHead_('Action needed', `${fn}, choose your print design.`,
             `Your event is ${when}. Pick the design for your photo print-outs and add the names or date you want on them. Open your booking and go to the Choose Template tab.`) +
           tail('Choose your design', true));
-        if (until <= 30 && until > 14) tpl('template30');
-        if (until <= 14) tpl('template14');
+        if (until <= 30 && until > 14) tpl('template30', `Time to choose your print design for ${day}`);
+        if (until <= 14) tpl('template14', `Reminder: please choose your print design for ${day}`);
       }
       if (AUTOMATIONS.detailsReminder && !r[COL.DETAILS_AT - 1]) {
-        const det = kind => add(r, kind, client, 'Please confirm your event details',
+        const det = (kind, subj) => add(r, kind, client, subj,
           eHead_('Action needed', `${fn}, please confirm your event details.`,
             `Your event is ${when}. Tell us your on-site contact, guest count and any setup notes so we arrive ready. Open your booking and go to the Confirm Details tab.`) +
           tail('Confirm details', true));
-        if (until <= 14 && until > 7) det('details14');
-        if (until <= 7) det('details7');
+        if (until <= 14 && until > 7) det('details14', `Please confirm your event details for ${day}`);
+        if (until <= 7) det('details7', 'One week to go: please confirm your event details');
       }
     }
     if (bal > 0.005 && status !== 'Completed') {
       if (AUTOMATIONS.payment14 && until <= 14 && until > 7)
-        add(r, 'pay14', client, 'Your balance is due',
+        add(r, 'pay14', client, `Your ${owed} balance is due for ${day}`,
           eHead_('Balance due', `${fn}, your event is almost here.`, `Your remaining balance is due now, 14 days before your event. Reply to this email with any questions.`) +
           eAmount_('Remaining balance', bal, 'Due now') + tail('Pay your balance'));
       if (AUTOMATIONS.payment7 && until <= 7 && until >= 0)
-        add(r, 'pay7', client, 'Payment reminder',
+        add(r, 'pay7', client, `Reminder: ${owed} balance due before ${day}`,
           eHead_('Payment reminder', `${fn}, your event is ${when}.`, 'Please pay your remaining balance as soon as you can so everything is set for the big day.') +
           eAmount_('Remaining balance', bal, 'Please pay before your event') + tail('Pay your balance'));
     }
     if (AUTOMATIONS.paymentOverdue && bal > 0.005 && until <= -5 && until >= -30 && !imported)
-      add(r, 'overdue', client, 'Your balance is overdue',
+      add(r, 'overdue', client, `A balance of ${owed} is still open from ${day}`,
         eHead_('Balance overdue', `Thank you for having us, ${fn}.`, 'Our records show a remaining balance from your event. Please pay it at your earliest convenience, or reply if you think this is a mistake.') +
         eAmount_('Balance overdue', bal) + tail('Pay your balance'));
     // Thank-you + review request: 2 days after the event, once it is marked Completed (up to a week late, in case
     // it was marked Completed after the fact). The follow-up goes 7 business days after the first one.
     if (AUTOMATIONS.reviewRequest && status === 'Completed' && until <= -2 && until >= -9)
-      add(r, 'review', client, `Thank you, ${r[COL.FN - 1]}! A little something for next time`, reviewEmail_(r),
+      add(r, 'review', client, `${r[COL.FN - 1]}, we loved being part of your day. A gift for next time`, reviewEmail_(r),
         { plainSubject: true, code: true, pre: `${THANKS.percent}% off your next event, plus a quick favor if you have a minute.` });
     const asked = sent[id + '|review'];
     if (AUTOMATIONS.reviewFollowUp && asked && status === 'Completed') {
       const bd = businessDays_(asked, today);
       if (bd >= 7 && bd <= 12)
-        add(r, 'review2', client, `${r[COL.FN - 1]}, how did we do?`, reviewFollowUpEmail_(r),
+        add(r, 'review2', client, `${r[COL.FN - 1]}, we'd love to hear about your event`, reviewFollowUpEmail_(r),
           { plainSubject: true, code: true, pre: 'A few words about your event would mean a lot to us.' });
     }
     if (AUTOMATIONS.ownerHeadsUp && status !== 'Completed' && (until === 8 || until === 2)) {
       const flags = [status === 'Unconfirmed' ? 'Not confirmed' : '', !r[COL.SIGNED_AT - 1] && !imported ? 'Contract unsigned' : '',
         bal > 0.005 ? `${money_(bal)} owed` : '', !r[COL.STAFF - 1] ? 'No staff assigned' : '', !r[COL.DETAILS_AT - 1] && !imported ? 'Details not confirmed' : ''].filter(String);
-      add(r, 'owner' + until, CONFIG.NOTIFY, `In ${until} days: ${r[COL.EVNAME - 1]}`,
+      add(r, 'owner' + until, CONFIG.NOTIFY, `${until} days out: ${r[COL.EVNAME - 1]}, ${shortDay_(r[COL.DATE - 1])} (${flags.length ? flags.length + (flags.length === 1 ? ' thing' : ' things') + ' to check' : 'all set'})`,
         eHead_(`Coming up in ${until} days`, esc_(r[COL.EVNAME - 1])) +
         `<p style="margin:0 0 20px;line-height:2">${flags.length ? flags.map(f => eTag_(esc_(f), true)).join(' ') : eTag_('Everything is in order')}</p>` +
         eEventFacts_(r, [['Arrive', esc_(fmtTime_(r[COL.ARRIVE - 1]))], ['Package', esc_(r[COL.PKG - 1])], ['Staff', esc_(r[COL.STAFF - 1] || 'None')],
