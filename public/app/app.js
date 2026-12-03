@@ -382,10 +382,11 @@ function openBooking(id,keep,focus){
       <dt>Arrive / leave</dt><dd>${esc(b.arrive||"—")} / ${esc(b.depart||"—")}</dd>
       <dt>Package</dt><dd>${esc([b.pkg,b.print,b.xtime].filter(Boolean).join(" · "))}</dd>
       ${b.coupon?`<dt>Promo code</dt><dd><b style="color:var(--accent)">${esc(b.coupon)}</b>${(()=>{ const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); return p?` · ${esc(promoOffText(p))}`:""; })()}</dd>`:""}
-      <dt>Miles</dt><dd>${esc(b.miles||"—")}</dd>
+      <dt>Round-trip miles</dt><dd>${esc(b.miles||"—")}</dd>
       <dt>Booked</dt><dd>${esc(b.created)}</dd>
       ${b.notes?`<dt>Notes</dt><dd>${esc(b.notes)}</dd>`:""}
     </dl></div>
+    ${D.prices?editForm(b):""}
     <div class="sec" id="pays"><h3>Payments</h3>
       <div class="money"><div><b>${money(b.total)}</b><span>Total</span></div><div><b>${money(b.paid)}</b><span>Paid</span></div><div><b class="${bal(b)>0?"owe":""}">${money(bal(b))}</b><span>Balance</span></div></div>
       ${pays.length?`<table class="paytbl" style="margin-bottom:10px"><tbody>${pays.map(p=>`<tr style="cursor:default"><td>${esc(p.date)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}</tbody></table>`:""}
@@ -422,6 +423,7 @@ function openBooking(id,keep,focus){
     <div class="dbar">
       ${b.status==="Unconfirmed"?`<button type="button" class="btn" id="bConfirm">Confirm booking</button>`:""}
       ${bal(b)>0&&live(b)?`<button type="button" class="btn ${b.status==="Unconfirmed"?"ghost":""}" id="bPay">Record payment</button>`:""}
+      ${D.prices?`<button type="button" class="btn ghost" id="bEdit">Edit</button>`:""}
       <button type="button" class="btn ghost" id="bReply">Reply</button>
       <a class="btn ghost" href="tel:${esc(b.phone.replace(/[^\d+]/g,""))}" style="text-decoration:none;text-align:center">Call</a>
     </div>`;
@@ -432,6 +434,7 @@ function openBooking(id,keep,focus){
   const busy=async(btn,fn)=>{ btn.disabled=true; try{ await fn(); }catch(e){ fail(e); } btn.disabled=false; };
   if($("bConfirm")) $("bConfirm").onclick=e=>busy(e.target,async()=>{ setData(await run("adminUpdate",id,{status:"Confirmed"})); toast(`#${id} confirmed`); });
   if($("bPay")) $("bPay").onclick=()=>{ $("pays").scrollIntoView({behavior:"smooth"}); $("pAmt").focus({preventScroll:true}); };
+  if(D.prices) wireEdit(b,busy);
   $("bReply").onclick=()=>{ $("msgs").scrollIntoView({behavior:"smooth"}); $("rText").focus({preventScroll:true}); };
   $("dStatus").onchange=e=>{ if(e.target.value==="Cancelled"&&!confirm(`Cancel booking #${id}? The date ${b.date} will open up for new bookings.`)){ e.target.value=b.status; return; } busy(e.target,async()=>{ setData(await run("adminUpdate",id,{status:e.target.value})); toast("Status: "+e.target.value); }); };
   document.querySelectorAll(".dStaff").forEach(c=>c.onchange=()=>busy(c,async()=>{
@@ -445,6 +448,97 @@ function openBooking(id,keep,focus){
   document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>{
     if(!confirm(`Email "${btn.textContent}" to ${b.email}?`)) return;
     busy(btn,async()=>{ const r=await run("adminResend",id,btn.dataset.send); toast("Sent to "+r.sentTo); }); });
+}
+/* ---------- edit a booking ---------- */
+const EVENT_TYPES=["Baby Shower","Corporate Event","Family Event","Graduation","Holiday & Theme Party","Other","Restaurant, Nightclub or Bar Event","University or Member Event","Wedding"];
+const keyOf=(tbl,name)=>Object.keys(tbl).find(k=>tbl[k][0]===name)||"";
+const isoDate=d=>{ const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d||""); return m?`${m[3]}-${m[1]}-${m[2]}`:""; };
+// What the booking had, as price keys (the sheet stores display names)
+function editWas(b){ const P=D.prices; return { pkg:keyOf(P.packages,b.pkg), print:keyOf(P.prints,b.print),
+  times:String(b.xtime||"").split(", ").map(n=>keyOf(P.times,n)).filter(Boolean), miles:Math.max(0,parseFloat(b.miles)||0) }; }
+// Same sums as the back end (price_ in Code.gs), so the preview matches what gets saved
+function editPrice(s,promo){ const P=D.prices; let sub=0;
+  if(P.packages[s.pkg]) sub+=P.packages[s.pkg][1]; if(P.prints[s.print]) sub+=P.prints[s.print][1];
+  s.times.forEach(t=>{ if(P.times[t]) sub+=P.times[t][1]; });
+  let off=0; if(promo&&sub>0){ off=promo.type==="percent"?sub*Math.min(100,promo.amount)/100:promo.amount; off=Math.round(Math.min(sub,Math.max(0,off))*100)/100; }
+  const fee=Math.round(Math.max(0,s.miles-P.freeMiles)*P.perMile*100)/100;
+  return Math.round((sub-off+fee)*100)/100; }
+function editPromo(b){ if(!b.coupon) return null;
+  const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); if(p) return p;
+  const gap=Math.round((editPrice(editWas(b),null)-b.total)*100)/100; return gap>0?{type:"amount",amount:gap}:null; }
+function editForm(b){
+  const P=D.prices, w=editWas(b), types=EVENT_TYPES.includes(b.type)||!b.type?EVENT_TYPES:[b.type,...EVENT_TYPES];
+  const inp=(id,label,val,extra="",grow="1 1 140px")=>`<label style="flex:${grow}">${label}<input type="text" id="${id}" value="${esc(val)}" autocomplete="off" style="width:100%" ${extra}></label>`;
+  return `<details class="sec edit" id="editSec"><summary><h3>Edit booking</h3><span>Change what the client submitted</span></summary>
+    <form id="editForm" novalidate>
+      <h4>Event</h4><div class="f">
+        <label style="flex:1 1 150px">Date<input type="date" id="eDate" value="${isoDate(b.date)}" required style="width:100%"></label>
+        <label style="flex:1 1 180px">Event type<select id="eType" style="width:100%">${types.map(t=>`<option ${t===b.type?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+        ${inp("eName","Event name",b.evName,'maxlength="150" required',"1 1 100%")}
+        ${inp("eStart","Start",b.start,'maxlength="20" placeholder="7:00 pm" required',"1 1 100px")}
+        ${inp("eEnd","End",b.end,'maxlength="20" placeholder="11:00 pm"',"1 1 100px")}
+        ${inp("eArrive","Arrive",b.arrive,'maxlength="20" placeholder="5:30 pm"',"1 1 100px")}
+        ${inp("eDepart","Leave",b.depart,'maxlength="20" placeholder="12:00 am"',"1 1 100px")}</div>
+      <h4>Venue</h4><div class="f">
+        ${inp("eVName","Venue name",b.vName,'maxlength="150" required',"1 1 100%")}
+        ${inp("eVAddr","Address",b.vAddr,'maxlength="300" required',"3 1 220px")}
+        ${inp("eVZip","ZIP",b.vZip,'maxlength="20" inputmode="numeric" required',"1 1 90px")}
+        <label style="flex:1 1 90px">Round-trip miles<input type="number" id="eMiles" value="${esc(b.miles===""||b.miles==null?"":b.miles)}" min="0" max="1000" step="0.1" inputmode="decimal" style="width:100%"></label></div>
+      <h4>Client</h4><div class="f">
+        ${inp("eFn","First name",b.fn,'maxlength="80" required')}
+        ${inp("eLn","Last name",b.ln,'maxlength="80" required')}
+        <label style="flex:2 1 200px">Email<input type="email" id="eEmail" value="${esc(b.email)}" maxlength="200" required autocomplete="off" style="width:100%"></label>
+        ${inp("ePhone","Phone",b.phone,'maxlength="40" inputmode="tel" required')}
+        ${inp("eStreet","Street",b.street||"",'maxlength="200"',"3 1 220px")}
+        ${inp("eZip","ZIP",b.zip||"",'maxlength="20" inputmode="numeric"',"1 1 90px")}</div>
+      <h4>Package</h4><div class="f">
+        <label style="flex:1 1 180px">Package<select id="ePkg" style="width:100%">${w.pkg?"":`<option value="" selected>${esc(b.pkg||"None")}</option>`}${Object.keys(P.packages).map(k=>`<option value="${k}" ${k===w.pkg?"selected":""}>${esc(P.packages[k][0])} (${money(P.packages[k][1])})</option>`).join("")}</select></label>
+        <label style="flex:1 1 220px">Prints<select id="ePrint" style="width:100%">${w.print?"":`<option value="" selected>${esc(b.print||"None")}</option>`}${Object.keys(P.prints).map(k=>`<option value="${k}" ${k===w.print?"selected":""}>${esc(P.prints[k][0])} (${money(P.prints[k][1])})</option>`).join("")}</select></label>
+        <fieldset style="flex:1 1 100%"><legend>Extra time</legend><div class="checks">${Object.keys(P.times).map(k=>`<label><input type="checkbox" class="eTime" value="${k}" ${w.times.includes(k)?"checked":""}> ${esc(P.times[k][0].replace(/^Additional Time \((.*)\)$/,"$1"))} (${money(P.times[k][1])})</label>`).join("")}</div></fieldset></div>
+      <p class="etotal" id="eTotal" aria-live="polite"></p>
+      <div class="f" style="align-items:center;gap:14px">
+        <label class="echeck"><input type="checkbox" id="eNotify"> Email ${esc(b.email)} the updated booking and invoice</label>
+        <span style="flex:1"></span>
+        <button type="button" class="btn ghost" id="eCancel">Cancel</button>
+        <button type="submit" class="btn" id="eSave">Save changes</button></div>
+      <p class="emsg" id="eMsg" role="alert"></p>
+    </form></details>`;
+}
+function editValues(){
+  const [y,m,d]=($("eDate").value||"").split("-"), v=x=>$(x).value.trim();
+  const f={ date:y?`${m}/${d}/${y}`:"", type:$("eType").value, evName:v("eName"), start:v("eStart"), end:v("eEnd"), arrive:v("eArrive"), depart:v("eDepart"),
+    vName:v("eVName"), vAddr:v("eVAddr"), vZip:v("eVZip"), fn:v("eFn"), ln:v("eLn"), email:v("eEmail"), phone:v("ePhone"), street:v("eStreet"), zip:v("eZip"),
+    times:[...document.querySelectorAll(".eTime:checked")].map(x=>x.value) };
+  if($("ePkg").value) f.pkg=$("ePkg").value; if($("ePrint").value) f.print=$("ePrint").value;
+  if($("eMiles").dataset.touched&&$("eMiles").value!=="") f.miles=$("eMiles").value;
+  return f;
+}
+function wireEdit(b,busy){
+  const sec=$("editSec"), form=$("editForm"), w=editWas(b), promo=editPromo(b);
+  $("eMiles").addEventListener("input",e=>{ e.target.dataset.touched="1"; });
+  const show=()=>{ const f=editValues(), s={pkg:f.pkg||w.pkg, print:f.print||w.print, times:f.times, miles:f.miles!==undefined?Math.max(0,Number(f.miles)||0):w.miles};
+    const moved=f.miles===undefined&&(f.vAddr!==b.vAddr||f.vZip!==b.vZip);
+    const same=s.pkg===w.pkg&&s.print===w.print&&s.times.join()===w.times.join()&&s.miles===w.miles;
+    const t=same?b.total:editPrice(s,promo);
+    $("eTotal").innerHTML=same?`Total stays <b>${money(b.total)}</b>`:`New total <b>${money(t)}</b> (was ${money(b.total)})`+
+      (b.paid>0?` · balance after save <b>${money(Math.round((t-b.paid)*100)/100)}</b>`:"")+(b.coupon?` · promo ${esc(b.coupon)} still applies`:"")+(moved?`<br><small>New venue: the miles and travel fee will be worked out again from Google Maps when you save.</small>`:"");
+    $("eNotify").checked=$("eNotify").dataset.touched?$("eNotify").checked:!(same&&!moved&&f.date===b.date); };
+  form.oninput=show; form.onchange=show; $("eNotify").onchange=e=>{ e.target.dataset.touched="1"; };
+  $("bEdit").onclick=()=>{ sec.open=true; sec.scrollIntoView({behavior:"smooth"}); $("eDate").focus({preventScroll:true}); };
+  $("eCancel").onclick=()=>{ form.reset(); delete $("eNotify").dataset.touched; delete $("eMiles").dataset.touched; $("eMsg").textContent=""; show(); sec.open=false; };
+  form.onsubmit=e=>{ e.preventDefault(); $("eMsg").textContent="";
+    const bad=[...form.querySelectorAll("input,select")].find(x=>!x.checkValidity());
+    if(bad){ $("eMsg").textContent=`Check “${(bad.closest("label")||{}).firstChild?.textContent?.trim()||"this field"}”.`; bad.focus(); return; }
+    const f=editValues(), notify=$("eNotify").checked;
+    const save=async force=>{ try{ return await run("adminEditBooking",b.id,f,{notify,force}); }
+      catch(err){ if(String(err.message)==="DATE_TAKEN"&&!force){
+          if(confirm(`${f.date} is already booked or blocked. Save this booking on that date anyway?`)) return save(true);
+          $("eMsg").textContent="Not saved: that date is already booked or blocked."; return null; }
+        $("eMsg").textContent="Not saved: "+err.message; return null; } };
+    busy($("eSave"),async()=>{ const d=await save(false); if(!d) return;
+      const ed=d.edit||{}; setData(d);
+      toast(!ed.changed||!ed.changed.length?"No changes to save":`#${b.id} updated`+(ed.newTotal!==ed.oldTotal?` · total ${money(ed.newTotal)}`:"")+(ed.sentTo?` · emailed ${ed.sentTo}`:"")+(ed.milesNote?` · ${ed.milesNote}`:"")); }); };
+  show();
 }
 function closeDrawer(){ cur=null; $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); document.body.style.overflow="";
   document.querySelector("header").inert=false; document.querySelector("main").inert=false; saveState();

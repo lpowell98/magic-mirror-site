@@ -185,6 +185,14 @@ dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:6px 12px;margin:0}
 .bubble{max-width:85%;padding:10px 14px;background:var(--bg);white-space:pre-wrap}
 .bubble.me{align-self:flex-end;background:var(--purple-deep)}.bubble small{display:block;color:var(--muted);font-size:11px;margin-bottom:2px}
 .paytbl td{padding:8px 6px;white-space:normal}
+details.edit summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}details.edit summary::-webkit-details-marker{display:none}
+details.edit summary h3{margin:0}details.edit summary h3::after{content:" +";color:var(--muted)}details.edit[open] summary h3::after{content:" −"}
+details.edit summary span{font-size:13px;color:var(--muted)}details.edit[open] summary{margin-bottom:6px}
+.edit h4{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:16px 0 8px}
+.edit fieldset{border:0;padding:0;margin:4px 0 0}.edit legend{font-size:12px;color:var(--muted);padding:0;margin-bottom:6px}
+.etotal{background:var(--bg);padding:12px 14px;margin:16px 0 12px;font-variant-numeric:tabular-nums}.etotal b{color:var(--accent)}
+.f label.echeck{flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+.emsg{color:#ff8a80;min-height:1.2em;margin:8px 0 0}
 
 /* login + dialogs */
 .login{max-width:440px;margin:8vh auto 0;border-top:3px solid var(--accent)}.login h1{margin-top:0}.lmsg{color:var(--accent);min-height:1.5em;margin:12px 0 0}

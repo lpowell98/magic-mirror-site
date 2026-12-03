@@ -52,7 +52,7 @@ function show(view){ ["home","book","portal"].forEach(v=>$("v-"+v).classList.tog
 
 /* ===== State ===== */
 const today = new Date(); today.setHours(0,0,0,0);
-const S = { date:new Date(today), view:new Date(today.getFullYear(),today.getMonth(),1), eventType:"", pkg:null, print:null, times:new Set(), payOpt:"later", summaryShown:false };
+const S = { date:new Date(today), view:new Date(today.getFullYear(),today.getMonth(),1), eventType:"", pkg:null, print:null, times:new Set(), payOpt:"later", summaryShown:false, travel:{key:"",miles:0,fee:0} };
 
 /* ===== Calendar ===== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -199,8 +199,24 @@ function drawExtras(){
 })();
 
 /* ===== Travel fee ===== */
-function travelFee(){ const mi=parseFloat($("vMiles").value); if(!(mi>0)) return 0; return Math.max(0,mi-CFG.freeMiles)*CFG.perMile; }
-$("vMiles").oninput=()=>{ $("vFee").value=travelFee().toFixed(2); $("vFeeTxt").textContent=money(travelFee()); drawPay(); refreshLight(); };
+// Worked out by the back end from Google Maps (round-trip miles to the venue). The client never types miles.
+function travelFee(){ return S.travel.fee||0; }
+let travelTimer=0, travelSeq=0;
+function travelLookup(){
+  clearTimeout(travelTimer);
+  const addr=$("vAddr").value.trim(), zip=$("vZip").value.trim(), key=(addr+"|"+zip).toLowerCase();
+  const set=(t,miles,fee)=>{ S.travel={key,miles,fee}; $("vFeeTxt").innerHTML=t; drawPay(); refreshLight(); };
+  if(addr.length<4||zip.replace(/\D/g,"").length<5){ if(S.travel.key) set("Travel fee: enter the venue address and ZIP code.",0,0); return; }
+  if(key===S.travel.key) return;
+  travelTimer=setTimeout(async()=>{
+    const seq=++travelSeq; $("vFeeTxt").textContent="Working out the travel fee…";
+    let r=null; try{ r=API_URL?await api(null,{action:"travel",vAddr:addr,vZip:zip}):null; }catch(e){}
+    if(seq!==travelSeq) return;
+    if(r&&r.ok) set(r.fee>0?`About ${r.miles} round-trip miles. Travel fee: <b>${money(r.fee)}</b>`:`About ${r.miles} round-trip miles. <b>No travel fee.</b>`,r.miles,r.fee);
+    else set("We couldn't look up that address, so we'll confirm any travel fee with you.",0,0);
+  },700);
+}
+$("vAddr").addEventListener("input",travelLookup); $("vZip").addEventListener("input",travelLookup);
 
 /* ===== Totals ===== */
 function lineItems(){
@@ -339,7 +355,7 @@ $("bookBtn").onclick=async()=>{
   if(API_URL){
     const btn=$("bookBtn"); btn.disabled=true; btn.textContent="Booking…"; $("barNext").disabled=true;
     const payload={ action:"book", date:b.date, eventType:b.eventType, pkg:S.pkg, print:S.print, times:[...S.times],
-      miles:$("vMiles").value, email:b.email, phone:b.phone, evName:b.evName, start:b.start, end:b.end,
+      email:b.email, phone:b.phone, evName:b.evName, start:b.start, end:b.end,
       arrive:b.arrive, depart:b.depart, vName:b.vName, vAddr:b.vAddr, vZip:b.vZip, fn:b.fn, ln:b.ln,
       street:$("street").value, zip:$("zip").value, coupon:S.promo?S.promo.code:"", ref:$("ref").value,
       payOpt:S.payOpt, terms:$("terms").checked };

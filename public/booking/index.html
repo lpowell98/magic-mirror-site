@@ -616,9 +616,8 @@
           <label for="vAddr">Venue address <span class="req">*</span></label><input type="text" id="vAddr" name="venue-address" autocomplete="off" required data-req>
           <div class="cols2">
             <div><label for="vZip">Venue ZIP code <span class="req">*</span></label><input type="text" id="vZip" name="venue-postcode" inputmode="numeric" autocomplete="off" required data-req></div>
-            <div><label for="vMiles">Round-trip miles (if known)</label><input type="text" id="vMiles" name="miles" inputmode="decimal" autocomplete="off" placeholder="e.g. 30"></div>
           </div>
-          <div class="help">Travel is free for the first 20 miles, then $0.85 a mile. Travel fee: <b id="vFeeTxt">$0.00</b><input type="hidden" id="vFee" value="0.00"></div>
+          <div class="help">Travel is free for the first 20 round-trip miles, then $0.85 a mile. We work out the miles from the venue address.<br><span id="vFeeTxt" aria-live="polite">Travel fee: enter the venue address and ZIP code.</span></div>
         </div>
         <div class="fs">
           <h3 class="kicker">About you</h3>
