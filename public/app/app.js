@@ -202,7 +202,7 @@ function drawOverview(){
     soon:inDays(d), focus:t.some(x=>x[0]==="msg")?"msgs":"", pill:false,
     tags:`<span class="tags">${t.map(([c,l])=>`<span class="tag ${c}">${esc(l)}</span>`).join("")}</span>`,
     actions:quick(b,{reply:t.some(x=>x[0]==="msg")})})).join("")||`<div class="empty">All caught up.</div>`;
-  $("nextList").innerHTML=up.slice(0,8).map(b=>rowHtml(b,`${b.start}–${b.end} · ${b.vName}`,{soon:daysTo(b)<=7?inDays(daysTo(b)):""})).join("")||`<div class="empty">No upcoming events.</div>`;
+  $("nextList").innerHTML=up.slice(0,8).map(b=>rowHtml(b,`${b.start}–${b.end} · ${b.vName||b.vAddr}`,{soon:daysTo(b)<=7?inDays(daysTo(b)):""})).join("")||`<div class="empty">No upcoming events.</div>`;
   bindRows($("nextList")); bindRows($("attnList"));
 }
 
@@ -246,7 +246,7 @@ function drawCal(){
   const start=new Date(calM); start.setDate(1-start.getDay());
   const blocked={}; D.blocked.forEach(x=>blocked[key(x.date)]=x.reason||"Blocked");
   const byDay={}; D.bookings.forEach(b=>{ (byDay[key(b.date)]=byDay[key(b.date)]||[]).push(b); });
-  const chip=(b,long)=>`<button type="button" class="chip s-${esc(b.status)}" data-id="${b.id}" title="${esc(b.evName)}">${esc(b.start)} ${esc(b.evName)}${long?` · ${esc(b.vName)}`:""}</button>`;
+  const chip=(b,long)=>`<button type="button" class="chip s-${esc(b.status)}" data-id="${b.id}" title="${esc(b.evName)}">${esc(b.start)} ${esc(b.evName)}${long?` · ${esc(b.vName||b.vAddr)}`:""}</button>`;
   let h=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=>`<div class="dow">${d}</div>`).join("");
   for(let i=0;i<42;i++){
     const d=new Date(start); d.setDate(start.getDate()+i); const k=k8(d);
@@ -383,7 +383,7 @@ function openBooking(id,keep,focus){
       <dt>Client</dt><dd>${esc(b.fn+" "+b.ln)}</dd>
       <dt>Email</dt><dd><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></dd>
       <dt>Phone</dt><dd><a href="tel:${esc(b.phone.replace(/[^\d+]/g,""))}">${esc(b.phone)}</a></dd>
-      <dt>Venue</dt><dd>${esc(b.vName)}<br><a href="https://maps.google.com/?q=${encodeURIComponent(b.vAddr+" "+b.vZip)}">${esc(b.vAddr)} ${esc(b.vZip)}</a></dd>
+      <dt>Venue</dt><dd>${b.vName?esc(b.vName)+"<br>":""}<a href="https://maps.google.com/?q=${encodeURIComponent(b.vAddr+" "+b.vZip)}">${esc(b.vAddr)} ${esc(b.vZip)}</a></dd>
       <dt>Arrive / leave</dt><dd>${esc(b.arrive||"—")} / ${esc(b.depart||"—")}</dd>
       <dt>Package</dt><dd>${esc([b.pkg,b.print,b.xtime].filter(Boolean).join(" · "))}</dd>
       ${b.coupon?`<dt>Promo code</dt><dd><b style="color:var(--accent)">${esc(b.coupon)}</b>${(()=>{ const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); return p?` · ${esc(promoOffText(p))}`:""; })()}</dd>`:""}
@@ -515,7 +515,7 @@ function editForm(b,isNew){
         ${inp("eArrive","Arrive",b.arrive,'maxlength="20" placeholder="5:30 pm"',"1 1 100px")}
         ${inp("eDepart","Leave",b.depart,'maxlength="20" placeholder="12:00 am"',"1 1 100px")}</div>
       <h4>Venue</h4><div class="f">
-        ${inp("eVName","Venue name",b.vName,'maxlength="150" required',"1 1 100%")}
+        ${inp("eVName","Venue name",b.vName,'maxlength="150"',"1 1 100%")}
         ${inp("eVAddr","Address",b.vAddr,'maxlength="300" required',"3 1 220px")}
         ${inp("eVZip","ZIP",b.vZip,'maxlength="20" inputmode="numeric" required',"1 1 90px")}
         <label style="flex:1 1 90px">Round-trip miles<input type="number" id="eMiles" value="${esc(b.miles===""||b.miles==null?"":b.miles)}" min="0" max="1000" step="0.1" inputmode="decimal" style="width:100%"></label></div>

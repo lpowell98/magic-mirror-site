@@ -333,7 +333,7 @@ function createBooking_(b, adm) {
   c.payOpt = ['later', 'deposit', 'full'].indexOf(b.payOpt) !== -1 ? b.payOpt : 'later';
   c.date = adm ? realDate_(b.date) : cleanDate_(b.date);
 
-  const need = ['pkg', 'print', 'email', 'phone', 'evName', 'start', 'vName', 'vAddr', 'vZip', 'fn', 'ln'];
+  const need = ['pkg', 'print', 'email', 'phone', 'evName', 'start', 'vAddr', 'vZip', 'fn', 'ln'];
   const miss = need.filter(k => !c[k]);
   if (miss.length) return { ok: false, error: 'Missing: ' + miss.join(', ') };
   if (!c.date) return { ok: false, error: 'Please choose a valid event date.' };
@@ -588,7 +588,7 @@ function notifyOwner_(id, b, p, milesNote, milesChecked) {
     preheader: `${b.fn} ${b.ln} · ${longDate_(b.date)} · ${money_(p.total)}`,
     htmlBody: eHead_(`New booking #${id} &nbsp;${eTag_('Unconfirmed', true)}`, e(b.evName)) +
       eFacts_([['Date', e(longDate_(b.date))], ['Time', e(b.start) + (b.end ? ' – ' + e(b.end) : '')],
-        ['Venue', `${e(b.vName)}, ${e(b.vAddr)} ${e(b.vZip)}`], ['Type', e(b.eventType)],
+        ['Venue', e([b.vName, [b.vAddr, b.vZip].filter(String).join(' ')].filter(String).join(', '))], ['Type', e(b.eventType)],
         ['Client', `${e(b.fn)} ${e(b.ln)}<br><a href="mailto:${e(b.email)}" style="color:${BRAND.purple}">${e(b.email)}</a><br>${e(b.phone)}`]]) +
       itemsTable_(p) +
       eSmall_(`Payment choice: ${e(b.payOpt)}<br>Travel: ${milesChecked ? p.miles + ' round-trip miles (Google Maps)' : 'not worked out yet'}${milesNote ? '<br>' + e(milesNote) : ''}`) +
@@ -1095,7 +1095,7 @@ function adminUpdate(id, f) {
 const EDIT_FIELDS = {   // key: [column, max length, label, required]
   type: [COL.TYPE, 80, 'Event type'], evName: [COL.EVNAME, 150, 'Event name', 1], start: [COL.START, 20, 'Start', 1],
   end: [COL.END, 20, 'End'], arrive: [COL.ARRIVE, 20, 'Arrive'], depart: [COL.DEPART, 20, 'Depart'],
-  vName: [COL.VNAME, 150, 'Venue', 1], vAddr: [COL.VADDR, 300, 'Venue address', 1], vZip: [COL.VZIP, 20, 'Venue ZIP', 1],
+  vName: [COL.VNAME, 150, 'Venue'], vAddr: [COL.VADDR, 300, 'Venue address', 1], vZip: [COL.VZIP, 20, 'Venue ZIP', 1],
   fn: [COL.FN, 80, 'First name', 1], ln: [COL.LN, 80, 'Last name', 1], email: [COL.EMAIL, 200, 'Email', 1],
   phone: [COL.PHONE, 40, 'Phone', 1], street: [COL.STREET, 200, 'Client street'], zip: [COL.ZIP, 20, 'Client ZIP']
 };
@@ -1230,7 +1230,7 @@ function notifyStaff_(r, staffList) {
     const s = CONFIG.STAFF.find(x => x.name === n);
     if (!s || !s.email || s.email.toLowerCase() === CONFIG.OWNER_EMAIL.toLowerCase()) return;   // no email to yourself
     sendMail_({ to: s.email, subject: `You're working ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
-      preheader: `${longDate_(r[COL.DATE - 1])} at ${r[COL.VNAME - 1]}`,
+      preheader: `${longDate_(r[COL.DATE - 1])} at ${r[COL.VNAME - 1] || r[COL.VADDR - 1]}`,
       htmlBody: eHead_("You're on the team", `Hi ${esc_(n.split(' ')[0])}, you're working ${esc_(r[COL.EVNAME - 1])}.`) +
         eFacts_([['Date', esc_(longDate_(r[COL.DATE - 1]))], ['Event', `${esc_(fmtTime_(r[COL.START - 1]))} – ${esc_(fmtTime_(r[COL.END - 1]))}`],
           ['Arrive', esc_(fmtTime_(r[COL.ARRIVE - 1]))], ['Venue', esc_([r[COL.VNAME - 1], r[COL.VADDR - 1]].filter(String).join(', '))],
