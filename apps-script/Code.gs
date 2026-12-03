@@ -1321,8 +1321,9 @@ function adminReply(id, text) {
   return withLock_(() => {
     const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
     const sh = messagesSheet_(), row = sh.getLastRow() + 1;
+    // "Magic Mirror" matches the From dropdown (Client / Magic Mirror) on the Messages tab.
     sh.getRange(row, 4).setNumberFormat('@');
-    sh.getRange(row, 1, 1, 4).setValues([[Number(id), new Date(), CONFIG.BUSINESS, text]]);
+    sh.getRange(row, 1, 1, 4).setValues([[Number(id), new Date(), 'Magic Mirror', text]]);
     sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
       subject: `New message about your booking #${id}`,
       preheader: text.slice(0, 90),
