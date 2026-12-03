@@ -1963,6 +1963,7 @@ const AUTOMATIONS = {
   contractReminder: true,   // client: 3+ days after booking, and again 14 days before the event, contract still unsigned
   templateReminder: true,   // client: chose the Template Design print but no design yet, 30 and 14 days before
   detailsReminder: true,    // client: event details not confirmed, 14 and 7 days before
+  arrivalNotice: true,      // client: the day before, what time our team arrives to set up
   payment14: true,          // client: balance owed, 14 days before the event
   payment7: true,           // client: balance owed, 7 days before
   paymentOverdue: true,     // client: balance still owed 5 days after the event
@@ -2045,6 +2046,57 @@ function dayNum_(v) {   // whole days since epoch in the business time zone
   return Math.round(Date.UTC(+m[3], +m[1] - 1, +m[2]) / 864e5);
 }
 
+// A booking time as "5:00 PM", from a sheet time or typed text such as "5pm" or "5:30 pm". '' if it can't be read.
+function niceTime_(v) {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?\s*$/i.exec(fmtTime_(v));
+  return m ? `${+m[1]}:${m[2] || '00'} ${m[3].toUpperCase()}M` : '';
+}
+function timeMin_(t) {   // "5:00 PM" -> minutes after midnight
+  const m = /^(\d{1,2}):(\d{2}) ([AP])M$/.exec(t || ''); if (!m) return null;
+  return (+m[1] % 12 + (m[3] === 'P' ? 12 : 0)) * 60 + +m[2];
+}
+function minTime_(n) {   // minutes after midnight -> "5:00 PM"
+  n = ((n % 1440) + 1440) % 1440; const h = Math.floor(n / 60), mm = n % 60;
+  return `${h % 12 || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+function spanText_(n) {   // 60 -> "an hour", 90 -> "an hour and 30 minutes", 45 -> "45 minutes"
+  const h = Math.floor(n / 60), mm = n % 60;
+  const hs = h === 0 ? '' : h === 1 ? 'an hour' : h + ' hours', ms = mm ? mm + ' minutes' : '';
+  return [hs, ms].filter(String).join(' and ');
+}
+
+// The day-before email telling the client when our team arrives. null when the booking has no times to go on.
+function arrivalEmail_(r) {
+  const start = niceTime_(r[COL.START - 1]), end = niceTime_(r[COL.END - 1]);
+  let arrive = niceTime_(r[COL.ARRIVE - 1]);
+  if (!arrive && start) arrive = minTime_(timeMin_(start) - 60);   // the contract's "at least 60 minutes before"
+  if (!arrive) return null;
+  const fn = esc_(r[COL.FN - 1]), day = monthDay_(r[COL.DATE - 1]);
+  const venue = String(r[COL.VNAME - 1] || '').trim(), addr = String(r[COL.VADDR - 1] || '').trim();
+  const lead = start ? timeMin_(start) - timeMin_(arrive) : 0;
+  const before = lead > 0 ? `about ${spanText_(lead)} before your event starts at ${start}` : 'before your event starts';
+  const where = venue ? 'get to ' + esc_(venue) : 'arrive';
+  const onsite = r[COL.ONSITE_NAME - 1] ? esc_(r[COL.ONSITE_NAME - 1]) + (r[COL.ONSITE_PHONE - 1] ? '<br>' + esc_(r[COL.ONSITE_PHONE - 1]) : '') : '';
+  const imported = /imported from boothbook/i.test(String(r[COL.NOTES - 1]));
+  const needDetails = !imported && !r[COL.DETAILS_AT - 1];
+  const html = eHead_('See you tomorrow', `${fn}, we arrive at ${arrive} tomorrow.`,
+      `Our team will ${where} ${before} to set up the Magic Mirror. Setup takes 30 to 45 minutes and doesn't count toward your booked hours, so everything is ready when your guests arrive.`) +
+    eFacts_([['We arrive', `<span style="color:${BRAND.purple}">${esc_(arrive)}</span>`], ['Event time', esc_([start, end].filter(String).join(' – '))],
+      ['Date', esc_(longDate_(r[COL.DATE - 1]))], ['Venue', esc_([venue, addr].filter(String).join(', '))], ['On-site', onsite], ['Booking', '#' + esc_(r[0])]]) +
+    eSub_('Before we get there') +
+    `<ul style="margin:0 0 20px;padding-left:20px">` +
+      [`Let your venue know we arrive at ${esc_(arrive)}, so we can get in and unload.`,
+       'Please save us a spot with a standard outlet, a table with two chairs and about 10 feet of open space in front of the mirror.',
+       'Have the Wi-Fi name and password handy so guests can text and email their photos.'].map(x => `<li style="margin:0 0 8px">${x}</li>`).join('') +
+    `</ul>` +
+    (needDetails ? eP_(`We don't have your on-site contact yet. Please confirm your event details today so we know who to find when we arrive.`) : '') +
+    portalLink_(r, needDetails ? 'Confirm your details' : 'Open your booking') +
+    eSmall_('If the start time or your setup spot changes, just reply to this email and we will adjust.') +
+    `<p style="margin:28px 0 0">See you tomorrow,<br><b>The Magic Mirror team</b></p>`;
+  return { subject: `Our arrival time for ${day}: ${arrive}`, html,
+    pre: `We arrive at ${arrive} tomorrow${start ? ' to set up before your ' + start + ' start' : ''}.` };
+}
+
 // Works out which reminders are due today. Returns [{ id, kind, to, subject, html }].
 function dueReminders_() {
   const today = dayNum_(new Date());
@@ -2102,6 +2154,12 @@ function dueReminders_() {
         if (until <= 14 && until > 7) det('details14', `Please confirm your event details for ${day}`);
         if (until <= 7) det('details7', 'One week to go: please confirm your event details');
       }
+    }
+    // The day before: when our team arrives, worked out from the booking's arrival time (event start minus an hour
+    // unless it was changed in the dashboard).
+    if (AUTOMATIONS.arrivalNotice && status !== 'Completed' && until === 1) {
+      const a = arrivalEmail_(r);
+      if (a) add(r, 'arrival', client, a.subject, a.html, { pre: a.pre });
     }
     if (bal > 0.005 && status !== 'Completed') {
       if (AUTOMATIONS.payment14 && until <= 14 && until > 7)
