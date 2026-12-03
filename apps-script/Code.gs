@@ -777,7 +777,7 @@ function invoiceModel_(r, payments) {
   return {
     number: String(r[0]), issued: short(created), status: String(r[COL.STATUS - 1] || ''),
     state: balance <= 0.005 ? 'Paid in full' : paid > 0.005 ? 'Partly paid' : 'Payment due',
-    name: (v.fn + ' ' + v.ln).trim(), email: v.email, phone: phone_(v.phone),
+    name: (v.fn + ' ' + v.ln).trim(), last: String(v.ln || '').trim(), email: v.email, phone: phone_(v.phone),
     address: [v.street, v.zip].filter(real_).join(' '),
     event: v.evName, date: evDay ? longDate_(ev) : String(v.date || ''),
     time: [fmtTime_(r[COL.START - 1]), fmtTime_(r[COL.END - 1])].filter(String).join(' – '),
@@ -863,10 +863,11 @@ ${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' 
 
 </td></tr><tr><td valign="bottom" style="padding:16px 40px 22px">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-top:2px solid ${ink}"><tr>
-  <td valign="top" width="58%" style="padding:12px 30px 0 0;font-size:9pt;line-height:1.45;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:6px">How to pay:</div>
+  <td valign="top" width="66%" style="padding:12px 30px 0 0;font-size:9pt;line-height:1.45;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:6px">How to pay:</div>
     <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9pt;line-height:1.45;color:${mu}">
-      ${[['Pay online', `Access the client portal at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b>`],
-         ['Booking ID #', `<b style="color:${ink}">${e(m.number)}</b> (sign in with it and your last name)`],
+      ${[['Pay online', `1. Go to the client portal at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b>`
+           + `<br>2. Enter Booking ID # <b style="color:${ink}">${e(m.number)}</b> and last name <b style="color:${ink}">${e(m.last || 'on your booking')}</b>`
+           + `<br>3. Select Pay deposit or Pay balance on the Overview tab`],
          ['Reservation fee', `${money_(CONFIG.DEPOSIT)}, non-refundable, holds your date`],
          ['Questions', `Call: ${CONFIG.PHONE}<br>Email: ${CONFIG.REPLY_TO}`]]
         .map(p => `<tr><td valign="top" style="padding:0 10px 3px 0;white-space:nowrap;font-weight:bold;color:${ink}">${p[0]}:</td><td valign="top" style="padding:0 0 3px">${p[1]}</td></tr>`).join('')}
