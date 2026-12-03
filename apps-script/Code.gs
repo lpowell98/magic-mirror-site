@@ -917,19 +917,45 @@ function saveDetails_(b, f) {
   return { ok: true, detailsAt: fmtStamp_(now) };
 }
 
-// Messages tab: Booking ID | Sent | From | Message. To reply to a client, either reply to the
-// alert email (it goes straight to them) or add a row here with From = "Magic Mirror".
+// Messages tab: Booking ID | Sent | From | Message | Via | Ref.
+// Via says where a row came from: Portal (client wrote in their booking), Dashboard, Scheduled, Email button
+// (a note that a Dashboard email button was used), Email (a reply sent by email, copied in by the timer) or
+// Sheet (a row typed here by hand with From = "Magic Mirror"; the timer emails it to the client).
+// Ref is for the timer: alert:pending / alert:sent on client messages, the Gmail message id on Email rows,
+// wait:<hash> / sent on Sheet rows.
+const MSG_HEAD = ['Booking ID', 'Sent', 'From', 'Message', 'Via', 'Ref'];
+const MSG_COLS = MSG_HEAD.length;
 function messagesSheet_() {
   const ss = SpreadsheetApp.getActive();
   let sh = ss.getSheetByName('Messages');
-  if (!sh) { sh = ss.insertSheet('Messages'); sh.appendRow(['Booking ID', 'Sent', 'From', 'Message']); sh.setFrozenRows(1); }
+  if (!sh) { sh = ss.insertSheet('Messages'); sh.appendRow(MSG_HEAD); sh.setFrozenRows(1); }
+  if (sh.getLastColumn() < MSG_COLS) {
+    sh.getRange(1, 5, 1, 2).setValues([MSG_HEAD.slice(4)]);
+    // Rows already on the tab were sent the old way: the timer must never email them again.
+    const props = PropertiesService.getScriptProperties();
+    if (!props.getProperty('MSG_SCAN_ROW')) props.setProperty('MSG_SCAN_ROW', String(sh.getLastRow()));
+  }
   return sh;
 }
+// All rows as objects. row is the sheet row number.
+function messageRows_() {
+  const sh = messagesSheet_(), n = sh.getLastRow();
+  return n < 2 ? [] : sh.getRange(2, 1, n - 1, MSG_COLS).getValues().map((r, i) => ({
+    row: i + 2, id: Number(r[0]) || 0, at: r[1], ts: r[1] instanceof Date ? r[1].getTime() : 0, from: String(r[2] || ''),
+    text: String(r[3] || ''), via: String(r[4] || ''), ref: String(r[5] || '') }));
+}
+function logMessage_(id, from, text, via, ref, when) {
+  const sh = messagesSheet_(), row = sh.getLastRow() + 1;
+  sh.getRange(row, 4).setNumberFormat('@');
+  sh.getRange(row, 1, 1, MSG_COLS).setValues([[Number(id), when || new Date(), from, text, via, ref || '']]);
+}
+// A real conversation message (not a note that an email button was used).
+const isTalk_ = m => m.via !== 'Email button';
 
 function getMessages_(f) {
   const sh = messagesSheet_(), n = sh.getLastRow();
-  const list = n < 2 ? [] : sh.getRange(2, 1, n - 1, 4).getValues()
-    .filter(r => String(r[0]) === String(f.r[0]))
+  const list = n < 2 ? [] : sh.getRange(2, 1, n - 1, MSG_COLS).getValues()
+    .filter(r => String(r[0]) === String(f.r[0]) && String(r[4]) !== 'Email button')
     .map(r => ({ at: fmtStamp_(r[1]), from: String(r[2]) === 'Client' ? 'You' : (r[2] || CONFIG.BUSINESS), text: String(r[3]) }));
   return { ok: true, messages: list };
 }
@@ -937,18 +963,25 @@ function getMessages_(f) {
 function addMessage_(b, f) {
   const text = clip_(b.text, 2000); if (!text) return { ok: false, error: 'Message is empty' };
   if (limited_('msg:' + f.r[0], 10, 3600) || limited_('msg-ip:' + REQ.ip, 30, 3600)) return tooMany_();
-  const sh = messagesSheet_(), row = sh.getLastRow() + 1;
-  sh.getRange(row, 4).setNumberFormat('@');
-  sh.getRange(row, 1, 1, 4).setValues([[f.r[0], new Date(), 'Client', txt_(text)]]);
-  sendMail_({ to: CONFIG.NOTIFY, replyTo: f.r[COL.EMAIL - 1],
-    subject: `Message from ${f.r[COL.FN - 1]} ${f.r[COL.LN - 1]} (booking #${f.r[0]})`,
-    preheader: text.slice(0, 90),
-    htmlBody: eHead_(`Message · booking #${f.r[0]}`, `${esc_(f.r[COL.FN - 1] + ' ' + f.r[COL.LN - 1])} wrote:`) +
-      `<div style="margin:0 0 24px;padding:18px 20px;background:${EM.tint};border-left:4px solid ${BRAND.gold};font-size:16px">${esc_(text).replace(/\n/g, '<br>')}</div>` +
-      eSmall_(`${esc_(f.r[COL.EVNAME - 1])} · ${esc_(longDate_(f.r[COL.DATE - 1]))}`) +
-      eSmall_(`Reply to this email to answer ${esc_(f.r[COL.FN - 1])} directly, or reply from the dashboard so it shows in their booking.`) +
-      emailButton_(BRAND.dashboard, 'Reply in the dashboard') });
+  // The owner alert goes out from the timer once the client has stopped typing for a couple of minutes,
+  // so several messages in a row arrive as one email.
+  logMessage_(f.r[0], 'Client', txt_(text), 'Portal', 'alert:pending');
+  try { ensureTick_(); } catch (e) { Logger.log('ensureTick_: ' + e); }
   return getMessages_(f);
+}
+
+// One email to you per booking with every client message still waiting for an alert.
+function ownerMessageAlert_(r, msgs) {
+  const name = r[COL.FN - 1] + ' ' + r[COL.LN - 1], many = msgs.length > 1;
+  sendMail_({ to: CONFIG.NOTIFY, replyTo: r[COL.EMAIL - 1],
+    subject: `${many ? msgs.length + ' messages' : 'Message'} from ${name} (booking #${r[0]})`,
+    preheader: msgs[msgs.length - 1].text.slice(0, 90),
+    htmlBody: eHead_(`Message · booking #${esc_(r[0])}`, `${esc_(name)} wrote:`) +
+      msgs.map(m => (many ? eSmall_(esc_(fmtStamp_(m.at))) : '') +
+        `<div style="margin:0 0 ${many ? 16 : 24}px;padding:18px 20px;background:${EM.tint};border-left:4px solid ${BRAND.gold};font-size:16px">${esc_(m.text.replace(/^'/, '')).replace(/\n/g, '<br>')}</div>`).join('') +
+      eSmall_(`${esc_(r[COL.EVNAME - 1])} · ${esc_(longDate_(r[COL.DATE - 1]))}`) +
+      eSmall_(`Reply to this email to answer ${esc_(r[COL.FN - 1])} directly (your reply is copied into their booking within a few minutes), or reply from the dashboard.`) +
+      emailButton_(BRAND.dashboard, 'Reply in the dashboard') });
 }
 
 /* ---------------- Owner dashboard ----------------
@@ -998,9 +1031,9 @@ function adminData() {
     coupon: String(r[COL.COUPON - 1] || ''),
     staff: String(r[COL.STAFF - 1] || ''), adminNotes: String(r[COL.ADMIN_NOTES - 1] || ''), teamNotes: String(r[COL.TEAM_NOTES - 1] || '')
   }));
-  const ms = messagesSheet_(), mn = ms.getLastRow();
-  const messages = mn < 2 ? [] : ms.getRange(2, 1, mn - 1, 4).getValues().filter(r => r[0] !== '')
-    .map(r => ({ id: Number(r[0]), at: fmtStamp_(r[1]), ts: r[1] instanceof Date ? r[1].getTime() : 0, from: String(r[2]), text: String(r[3]) }));
+  try { ensureTick_(); } catch (e) { Logger.log('ensureTick_: ' + e); }
+  const messages = messageRows_().filter(m => m.id)
+    .map(m => ({ id: m.id, at: fmtStamp_(m.at), ts: m.ts, from: m.from, text: m.text.replace(/^'/, ''), via: m.via }));
   const ps = paymentsSheet_(), pn = ps.getLastRow();
   const payments = pn < 2 ? [] : ps.getRange(2, 1, pn - 1, 5).getValues().filter(r => r[0] !== '')
     .map(r => ({ id: Number(r[0]), date: fmtDate_(r[1]), amount: num_(r[2]), method: String(r[3]), note: String(r[4]) }));
@@ -1324,12 +1357,14 @@ function adminReply(id, text) {
 }
 
 // Saves a message from us on the Messages tab and emails it to the client. Callers hold the script lock.
-function sendReply_(id, text) {
+function sendReply_(id, text, via) {
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
-  const sh = messagesSheet_(), row = sh.getLastRow() + 1;
   // "Magic Mirror" matches the From dropdown (Client / Magic Mirror) on the Messages tab.
-  sh.getRange(row, 4).setNumberFormat('@');
-  sh.getRange(row, 1, 1, 4).setValues([[Number(id), new Date(), 'Magic Mirror', text]]);
+  logMessage_(id, 'Magic Mirror', text, via || 'Dashboard', '');
+  replyEmail_(r, text);
+}
+function replyEmail_(r, text) {
+  const id = r[0];
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
     subject: `New message about your booking #${id}`,
     preheader: text.slice(0, 90),
@@ -1339,8 +1374,8 @@ function sendReply_(id, text) {
 }
 
 /* ---------------- Scheduled replies ----------------
-   A reply written in the Dashboard can be sent later. It waits on the "Scheduled Messages" tab and a timer
-   (every 5 minutes, only while something is waiting) sends it through sendReply_, so it looks exactly like a
+   A reply written in the Dashboard can be sent later. It waits on the "Scheduled Messages" tab and the
+   message timer (messageTick, every 5 minutes) sends it through sendReply_, so it looks exactly like a
    reply sent by hand. Status: Scheduled, Sent, Cancelled, Failed, or Skipped (the booking was cancelled). */
 const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note'];
 function schedSheet_() {
@@ -1358,10 +1393,6 @@ function scheduled_() {
     row: i + 2, id: Number(r[0]), at: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])) || 0,
     text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || '') })).filter(m => m.id);
 }
-function ensureSchedTrigger_() {
-  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'sendScheduledReplies')) return;
-  ScriptApp.newTrigger('sendScheduledReplies').timeBased().everyMinutes(5).create();
-}
 
 // at: when to send, in milliseconds since 1970 (the browser turns the picked date and time into this).
 function adminScheduleReply(id, text, at) {
@@ -1377,7 +1408,7 @@ function adminScheduleReply(id, text, at) {
     sh.getRange(row, 3).setNumberFormat('@');
     sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
     sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), text, 'Scheduled', new Date(), '', '']]);
-    ensureSchedTrigger_();
+    ensureTick_(true);
     return adminData();
   });
 }
@@ -1393,22 +1424,156 @@ function adminCancelScheduled(id, row) {
   });
 }
 
-// Run by the timer. Sends what is due, then removes the timer when nothing is left waiting.
-function sendScheduledReplies() {
+// Sends the scheduled replies that are due. Called by messageTick, which holds the lock.
+function sendDueScheduled_() {
+  const due = scheduled_().filter(m => m.status === 'Scheduled' && m.at <= Date.now()); if (!due.length) return;
+  const sh = schedSheet_(), status = {}; rows_().forEach(r => { status[Number(r[0])] = String(r[COL.STATUS - 1]); });
+  due.forEach(m => {
+    if (status[m.id] === undefined) { sh.getRange(m.row, 4, 1, 4).setValues([['Failed', '', '', 'Booking not found']]); return; }
+    if (status[m.id] === 'Cancelled') { sh.getRange(m.row, 4).setValue('Skipped'); sh.getRange(m.row, 7).setValue('Booking was cancelled'); return; }
+    try { sendReply_(m.id, m.text, 'Scheduled'); sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date()); }
+    catch (e) { Logger.log('Scheduled reply: ' + e); sh.getRange(m.row, 4).setValue('Failed'); sh.getRange(m.row, 7).setValue(clip_(e.message || e, 300)); }
+  });
+}
+// Older name of the timer; kept so a timer made by an earlier version still works.
+function sendScheduledReplies() { messageTick(); }
+
+/* ---------------- Message timer ----------------
+   messageTick runs every 5 minutes. It sends scheduled replies, sends the owner alert for client messages
+   (bundled: it waits until the client has been quiet for 2 minutes), copies email replies into the
+   Messages tab, and emails rows typed on the Messages tab by hand. */
+const ALERT_QUIET_MS = 2 * 60 * 1000;
+
+function ensureTick_(force) {
+  const cache = CacheService.getScriptCache();
+  if (!force && cache.get('tickOK')) return;
+  const ts = ScriptApp.getProjectTriggers();
+  ts.filter(t => t.getHandlerFunction() === 'sendScheduledReplies').forEach(t => { try { ScriptApp.deleteTrigger(t); } catch (e) {} });
+  if (!ts.some(t => t.getHandlerFunction() === 'messageTick')) ScriptApp.newTrigger('messageTick').timeBased().everyMinutes(5).create();
+  cache.put('tickOK', '1', 6 * 3600);
+}
+// Run once from the editor if the timer ever goes missing.
+function installMessageTimer() { ensureTick_(true); Logger.log('Message timer runs every 5 minutes.'); }
+
+function messageTick() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;
   try {
-    const sh = schedSheet_(), now = Date.now(), all = scheduled_();
-    const status = {}; rows_().forEach(r => { status[Number(r[0])] = String(r[COL.STATUS - 1]); });
-    all.filter(m => m.status === 'Scheduled' && m.at <= now).forEach(m => {
-      if (status[m.id] === undefined) { sh.getRange(m.row, 4, 1, 4).setValues([['Failed', '', '', 'Booking not found']]); return; }
-      if (status[m.id] === 'Cancelled') { sh.getRange(m.row, 4).setValue('Skipped'); sh.getRange(m.row, 7).setValue('Booking was cancelled'); return; }
-      try { sendReply_(m.id, m.text); sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date()); }
-      catch (e) { Logger.log('Scheduled reply: ' + e); sh.getRange(m.row, 4).setValue('Failed'); sh.getRange(m.row, 7).setValue(clip_(e.message || e, 300)); }
+    [sendDueScheduled_, flushClientAlerts_, syncEmailReplies_, sendSheetRows_].forEach(fn => {
+      try { fn(); } catch (e) { Logger.log(fn.name + ': ' + e); }
     });
-    if (!scheduled_().some(m => m.status === 'Scheduled'))
-      ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'sendScheduledReplies').forEach(t => { try { ScriptApp.deleteTrigger(t); } catch (e) {} });
   } finally { lock.releaseLock(); }
+}
+
+function bookingRows_() { const by = {}; rows_().forEach(r => { if (r[0] !== '') by[Number(r[0])] = r; }); return by; }
+
+// Client messages waiting for an owner alert, bundled per booking.
+function flushClientAlerts_(all) {
+  const pending = messageRows_().filter(m => m.ref === 'alert:pending'); if (!pending.length) return;
+  const sh = messagesSheet_(), by = bookingRows_(), groups = {};
+  pending.forEach(m => { (groups[m.id] = groups[m.id] || []).push(m); });
+  Object.keys(groups).forEach(id => {
+    const g = groups[id].sort((a, b) => a.ts - b.ts);
+    if (!all && Date.now() - g[g.length - 1].ts < ALERT_QUIET_MS) return;   // client may still be typing
+    const r = by[Number(id)];
+    if (r) ownerMessageAlert_(r, g);
+    g.forEach(m => sh.getRange(m.row, 6).setValue(r ? 'alert:sent' : 'alert:no booking'));
+  });
+}
+
+// Addresses that count as "us" when reading email.
+function ourAddresses_() {
+  let me = ''; try { me = Session.getEffectiveUser().getEmail(); } catch (e) {}
+  return [me, CONFIG.OWNER_EMAIL, CONFIG.FROM, CONFIG.REPLY_TO].concat(CONFIG.ADMINS, String(CONFIG.NOTIFY).split(','))
+    .map(a => String(a || '').trim().toLowerCase()).filter(Boolean);
+}
+const addrOf_ = s => { const m = /<([^>]+)>/.exec(String(s)); return String(m ? m[1] : s).trim().toLowerCase(); };
+
+// Keeps only the new part of an email reply: drops the quoted earlier email and the signature.
+function replyText_(body) {
+  const out = [];
+  const lines = String(body || '').replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], t = l.trim();
+    if (/^>/.test(t)) break;
+    if (/^On .*(wrote:)?$/.test(t) && (/wrote:$/.test(t) || /wrote:$/.test(String(lines[i + 1] || '').trim()) || /wrote:$/.test(String(lines[i + 2] || '').trim()))) break;
+    if (/^-{2,}\s*(Original Message|Forwarded message)/i.test(t) || /^_{5,}$/.test(t) || /^From: .+/.test(t) && out.length) break;
+    if (out.some(x => x.trim()) && (t === '--' || t === '-- ' || /^Magic Mirror Rental Services\s*$/i.test(t) || /^Sent from my /i.test(t))) break;
+    out.push(l);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// Copies email replies into the Messages tab: yours to a client (replying to a message alert) and the
+// client's (replying to any booking email). Only "Re:" emails whose subject has "booking #123" count, and
+// only ones newer than the day this feature was turned on, so old mail is never pulled in.
+function syncEmailReplies_() {
+  const props = PropertiesService.getScriptProperties();
+  let since = Number(props.getProperty('EMAIL_SYNC_SINCE') || 0);
+  if (!since) { since = Date.now(); props.setProperty('EMAIL_SYNC_SINCE', String(since)); return; }
+  const threads = GmailApp.search('subject:"booking #" newer_than:3d', 0, 50); if (!threads.length) return;
+  // Skip what is already copied, by Gmail id and by content (the same email can sit in two mailboxes).
+  const seen = {}, same = k => 'txt:' + k;
+  messageRows_().forEach(m => { if (m.via === 'Email') { seen[m.ref] = 1; seen[same(m.id + '|' + m.from + '|' + m.text.replace(/^'/, '').slice(0, 300))] = 1; } });
+  const us = ourAddresses_(), by = bookingRows_();
+  const add = [];
+  threads.forEach(th => th.getMessages().forEach(msg => {
+    const gid = msg.getId(); if (seen[gid]) return;
+    const subj = String(msg.getSubject() || ''), when = msg.getDate();
+    if (!/^\s*re:/i.test(subj) || !(when && when.getTime() > since)) return;
+    const m = /booking #(\d+)/i.exec(subj); if (!m) return;
+    const r = by[Number(m[1])]; if (!r) return;
+    const client = String(r[COL.EMAIL - 1] || '').trim().toLowerCase(); if (!client) return;
+    const from = addrOf_(msg.getFrom()), to = (msg.getTo() + ',' + msg.getCc()).toLowerCase();
+    let who = '';
+    if (from === client) who = 'Client';
+    else if (us.indexOf(from) !== -1 && to.indexOf(client) !== -1) who = 'Magic Mirror';
+    if (!who) return;
+    const text = clip_(replyText_(msg.getPlainBody()), 2000); if (!text) return;
+    const k = same(Number(m[1]) + '|' + who + '|' + text.slice(0, 300)); if (seen[k]) return;
+    add.push({ id: Number(m[1]), who, text, when, gid }); seen[gid] = 1; seen[k] = 1;
+  }));
+  add.sort((a, b) => a.when - b.when).forEach(a => logMessage_(a.id, a.who, txt_(a.text), 'Email', a.gid, a.when));
+}
+
+// Rows typed on the Messages tab by hand (From = Magic Mirror, Via empty) are emailed to the client.
+// A row is sent on the second timer run that sees it unchanged, so a half-typed row isn't sent.
+function sendSheetRows_() {
+  const start = Number(PropertiesService.getScriptProperties().getProperty('MSG_SCAN_ROW') || 0);
+  const rows = messageRows_().filter(m => m.row > start && !m.via && m.from === 'Magic Mirror' && m.id && m.text.trim());
+  if (!rows.length) return;
+  const sh = messagesSheet_(), by = bookingRows_();
+  rows.forEach(m => {
+    const h = 'wait:' + sha_(m.id + '|' + m.text).slice(0, 12);
+    if (m.ref !== h) { sh.getRange(m.row, 6).setValue(h); return; }
+    const r = by[m.id];
+    if (!r) { sh.getRange(m.row, 5, 1, 2).setValues([['Sheet', 'not sent: booking not found']]); return; }
+    replyEmail_(r, m.text);
+    if (!(m.at instanceof Date)) sh.getRange(m.row, 2).setValue(new Date());
+    sh.getRange(m.row, 5, 1, 2).setValues([['Sheet', 'sent']]);
+  });
+}
+
+/* Daily (with the 9 AM automations): one reminder to you for each client message that has waited more than
+   24 hours without a reply. Each waiting message is only nudged once. */
+function nudgeUnanswered_() {
+  if (!AUTOMATIONS.unansweredNudge) return;
+  const props = PropertiesService.getScriptProperties(), by = bookingRows_(), last = {};
+  messageRows_().filter(m => m.id && isTalk_(m)).forEach(m => { if (!last[m.id] || m.ts >= last[m.id].ts) last[m.id] = m; });
+  const due = Object.keys(last).map(id => last[id]).filter(m => {
+    const r = by[m.id];
+    return m.from === 'Client' && m.ts && Date.now() - m.ts > 24 * 3600 * 1000 && r && String(r[COL.STATUS - 1]) !== 'Cancelled' &&
+      props.getProperty('nudged:' + m.id) !== String(m.ts);
+  });
+  if (!due.length) return;
+  sendMail_({ to: CONFIG.NOTIFY, subject: `${due.length === 1 ? 'A client message is' : due.length + ' client messages are'} waiting for a reply`,
+    preheader: 'Waiting more than a day.',
+    htmlBody: eHead_('Waiting for a reply', 'These messages are more than a day old.') +
+      due.map(m => { const r = by[m.id];
+        return eSmall_(`<b>${esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])}</b> · booking #${esc_(m.id)} · ${esc_(r[COL.EVNAME - 1])} · ${esc_(fmtStamp_(m.at))}`) +
+          `<div style="margin:0 0 18px;padding:14px 18px;background:${EM.tint};border-left:4px solid ${BRAND.gold};font-size:15px">${esc_(m.text.replace(/^'/, '').slice(0, 400)).replace(/\n/g, '<br>')}</div>`; }).join('') +
+      emailButton_(BRAND.dashboard, 'Reply in the dashboard') });
+  due.forEach(m => props.setProperty('nudged:' + m.id, String(m.ts)));
 }
 
 // The private "open your booking" button for emails. The key in the link is what lets the client in.
@@ -1438,7 +1603,12 @@ function adminResend(id, kind) {
     htmlBody: eHead_(ask[1], ask[2]) + (kind === 'payment' ? ask[3] : eP_(ask[3])) + portalLink_(r, ask[4]) + eEventFacts_(r) +
       (kind === 'payment' ? eSmall_('Questions about your balance? Just reply to this email.') : eSub_('Your progress') + eSteps_(r)) + eSign_(),
     attachments: kind === 'invoice' || kind === 'payment' ? invoiceAttach_(r) : [] });
-  return { ok: true, sentTo: r[COL.EMAIL - 1] };
+  const label = { portal: 'Booking link', contract: 'Sign contract', template: 'Choose template', details: 'Confirm details',
+    invoice: 'Invoice', payment: 'Payment reminder' }[kind];
+  return withLock_(() => {
+    logMessage_(id, 'Magic Mirror', `Sent the "${label}" email`, 'Email button', kind);
+    return { ok: true, sentTo: r[COL.EMAIL - 1], data: adminData() };
+  });
 }
 
 function adminBlock(date, reason) {
@@ -1764,7 +1934,8 @@ const AUTOMATIONS = {
   paymentOverdue: true,     // client: balance still owed 5 days after the event
   ownerHeadsUp: true,       // you: event reminders 8 and 2 days before
   reviewRequest: true,      // client: thank-you + 15% code for next time + review request, 2 days after a Completed event
-  reviewFollowUp: true      // client: one gentle reminder 7 business days after the review request
+  reviewFollowUp: true,     // client: one gentle reminder 7 business days after the review request
+  unansweredNudge: true     // you: one reminder for a client message still unanswered after 24 hours
 };
 
 /* ---------------- Thank-you codes and review requests ----------------
@@ -1917,6 +2088,8 @@ function runAutomations() {
   try {
     try { reconcileStripe_(); } catch (e) { Logger.log('Stripe reconcile: ' + e); }
     try { sendSignInAlerts(); } catch (e) { Logger.log('Sign-in alerts: ' + e); }
+    try { flushClientAlerts_(true); } catch (e) { Logger.log('Client alerts: ' + e); }
+    try { nudgeUnanswered_(); } catch (e) { Logger.log('Unanswered nudge: ' + e); }
     const log = autoLog_();
     dueReminders_().forEach(m => {
       const isOwner = m.to === CONFIG.NOTIFY;
