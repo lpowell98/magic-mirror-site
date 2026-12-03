@@ -357,7 +357,7 @@ function createBooking_(b, adm) {
 
   const sh = sheet_('Bookings');
   const ids = rows_().map(r => Number(r[0]) || 0);
-  const id = Math.max(CONFIG.FIRST_ID, ...ids) + 1;
+  const id = Math.max(CONFIG.FIRST_ID, Number(PropertiesService.getScriptProperties().getProperty('LAST_DELETED_ID') || 0), ...ids) + 1;   // a deleted booking's number is never reused
   const p = price_(c, promo);
   const row = sh.getLastRow() + 1;
   const key = newKey_();
@@ -1067,6 +1067,32 @@ function withLock_(fn) {
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
+/* Delete a booking for good (meant for test bookings). Removes its row from Bookings and every row for it on
+   Messages, Scheduled Messages, Payments and Automation Log. confirmId must repeat the booking number.
+   The number is never handed out again. */
+function adminDeleteBooking(id, confirmId) {
+  guard_();
+  id = String(id || '').trim();
+  if (!/^\d+$/.test(id) || String(confirmId || '').trim() !== id) throw new Error('Type the booking number to confirm');
+  return withLock_(() => {
+    const props = PropertiesService.getScriptProperties();
+    sheet_('Bookings').deleteRow(rowById_(id));
+    const wipe = (sh, after) => {   // delete rows whose column A is this booking, bottom up; returns deleted row numbers
+      const n = sh.getLastRow(); if (n < 2) return [];
+      const ids = sh.getRange(2, 1, n - 1, 1).getValues(), gone = [];
+      for (let i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]).trim() === id) { sh.deleteRow(i + 2); gone.push(i + 2); }
+      return gone;
+    };
+    const scan = Number(props.getProperty('MSG_SCAN_ROW') || 0), goneMsg = wipe(messagesSheet_());
+    if (scan) props.setProperty('MSG_SCAN_ROW', String(scan - goneMsg.filter(r => r <= scan).length));
+    wipe(schedSheet_()); wipe(paymentsSheet_());
+    const log = SpreadsheetApp.getActive().getSheetByName('Automation Log'); if (log) wipe(log);
+    props.deleteProperty('nudged:' + id);
+    if (Number(id) > Number(props.getProperty('LAST_DELETED_ID') || 0)) props.setProperty('LAST_DELETED_ID', id);
+    return adminData();
+  });
+}
+
 // f: { status, staff, adminNotes, teamNotes }
 function adminUpdate(id, f) {
   guard_();
@@ -1645,7 +1671,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {

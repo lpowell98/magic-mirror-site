@@ -432,6 +432,9 @@ function openBooking(id,keep,focus){
       <span class="or">or</span>
       <label style="flex:0 1 220px">Send later at<input type="datetime-local" id="rAt" name="send-at" style="width:100%"></label>
       <button type="button" class="btn ghost" id="rLater">Schedule</button></div></div>
+    <div class="sec"><h3>Delete booking</h3>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:14px">For test bookings. Removes the booking, its messages and payments for good. To keep a record of a real booking, set Status to Cancelled instead.</p>
+      <button type="button" class="btn ghost danger" id="bDelete">Delete booking #${b.id}</button></div>
     </div>
     <div class="dbar">
       ${b.status==="Unconfirmed"?`<button type="button" class="btn" id="bConfirm">Confirm booking</button>`:""}
@@ -444,6 +447,10 @@ function openBooking(id,keep,focus){
   $("dscroll").scrollTop=scroll;
   if(focus==="msgs"){ $("msgs").scrollIntoView(); if(!keep) $("rText").focus({preventScroll:true}); } else if(!keep) $("dClose").focus();
   $("dClose").onclick=closeDrawer;
+  $("bDelete").onclick=e=>{ const typed=prompt(`Delete booking #${id} (${b.fn} ${b.ln}, ${b.date}) for good?${b.paid?`\nIts ${money(b.paid)} in recorded payments will be removed too.`:""}\nThis cannot be undone. Type ${id} to confirm.`);
+    if(typed===null) return; if(typed.trim()!==String(id)){ toast("Not deleted: the number didn't match"); return; }
+    const btn=e.currentTarget; btn.disabled=true;
+    run("adminDeleteBooking",id,typed.trim()).then(d=>{ closeDrawer(); setData(d); toast(`Booking #${id} deleted`); }).catch(err=>{ fail(err); btn.disabled=false; }); };
   const busy=async(btn,fn)=>{ btn.disabled=true; try{ await fn(); }catch(e){ fail(e); } btn.disabled=false; };
   if($("bConfirm")) $("bConfirm").onclick=e=>busy(e.target,async()=>{ setData(await run("adminUpdate",id,{status:"Confirmed"})); toast(`#${id} confirmed`); });
   if($("bPay")) $("bPay").onclick=()=>{ $("pays").scrollIntoView({behavior:"smooth"}); $("pAmt").focus({preventScroll:true}); };
