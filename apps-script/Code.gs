@@ -1008,8 +1008,10 @@ function adminData() {
   const blocked = bn < 2 ? [] : bl.getRange(2, 1, bn - 1, 2).getValues().filter(r => r[0])
     .map(r => ({ date: fmtDate_(r[0]), reason: String(r[1] || '') }));
   const promos = promos_().map(p => { const o = Object.assign({}, p); delete o.row; o.problem = promoProblem_(p); return o; });
+  const scheduled = scheduled_().filter(m => m.status === 'Scheduled' || m.status === 'Failed' || m.status === 'Skipped')
+    .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note }));
   const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
-  return { bookings, messages, payments, blocked, promos, prices, staff: CONFIG.STAFF.map(s => s.name),
+  return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: CONFIG.STAFF.map(s => s.name),
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
 }
 
@@ -1318,20 +1320,95 @@ function recordPayment_(id, amt, method, date, note, ref) {
 function adminReply(id, text) {
   guard_();
   text = clip_(text, 2000); if (!text) throw new Error('Message is empty');
+  return withLock_(() => { sendReply_(id, text); return adminData(); });
+}
+
+// Saves a message from us on the Messages tab and emails it to the client. Callers hold the script lock.
+function sendReply_(id, text) {
+  const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+  const sh = messagesSheet_(), row = sh.getLastRow() + 1;
+  // "Magic Mirror" matches the From dropdown (Client / Magic Mirror) on the Messages tab.
+  sh.getRange(row, 4).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 4).setValues([[Number(id), new Date(), 'Magic Mirror', text]]);
+  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
+    subject: `New message about your booking #${id}`,
+    preheader: text.slice(0, 90),
+    htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(r[COL.FN - 1])},`) + eP_(esc_(text).replace(/\n/g, '<br>')) +
+      eSign_().replace('See you soon', 'Thanks') + `<div style="height:24px"></div>` +
+      eSmall_('You can reply to this email, or send a message from your booking.') + portalLink_(r, 'Open your booking') });
+}
+
+/* ---------------- Scheduled replies ----------------
+   A reply written in the Dashboard can be sent later. It waits on the "Scheduled Messages" tab and a timer
+   (every 5 minutes, only while something is waiting) sends it through sendReply_, so it looks exactly like a
+   reply sent by hand. Status: Scheduled, Sent, Cancelled, Failed, or Skipped (the booking was cancelled). */
+const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note'];
+function schedSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Scheduled Messages');
+  if (!sh) {
+    sh = ss.insertSheet('Scheduled Messages'); sh.appendRow(SCHED_HEAD); sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, SCHED_HEAD.length).setFontWeight('bold');
+  }
+  return sh;
+}
+function scheduled_() {
+  const sh = schedSheet_(), n = sh.getLastRow();
+  return n < 2 ? [] : sh.getRange(2, 1, n - 1, SCHED_HEAD.length).getValues().map((r, i) => ({
+    row: i + 2, id: Number(r[0]), at: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])) || 0,
+    text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || '') })).filter(m => m.id);
+}
+function ensureSchedTrigger_() {
+  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'sendScheduledReplies')) return;
+  ScriptApp.newTrigger('sendScheduledReplies').timeBased().everyMinutes(5).create();
+}
+
+// at: when to send, in milliseconds since 1970 (the browser turns the picked date and time into this).
+function adminScheduleReply(id, text, at) {
+  guard_();
+  text = clip_(text, 2000); if (!text) throw new Error('Message is empty');
+  const t = Math.round(Number(at));
+  if (!(t > Date.now() + 60 * 1000)) throw new Error('Choose a time at least a minute from now');
+  if (t > Date.now() + 366 * 86400000) throw new Error('Choose a time within the next year');
   return withLock_(() => {
-    const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
-    const sh = messagesSheet_(), row = sh.getLastRow() + 1;
-    // "Magic Mirror" matches the From dropdown (Client / Magic Mirror) on the Messages tab.
-    sh.getRange(row, 4).setNumberFormat('@');
-    sh.getRange(row, 1, 1, 4).setValues([[Number(id), new Date(), 'Magic Mirror', text]]);
-    sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-      subject: `New message about your booking #${id}`,
-      preheader: text.slice(0, 90),
-      htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(r[COL.FN - 1])},`) + eP_(esc_(text).replace(/\n/g, '<br>')) +
-        eSign_().replace('See you soon', 'Thanks') + `<div style="height:24px"></div>` +
-        eSmall_('You can reply to this email, or send a message from your booking.') + portalLink_(r, 'Open your booking') });
+    rowById_(id);   // the booking must exist
+    if (scheduled_().filter(m => m.status === 'Scheduled').length >= 200) throw new Error('Too many messages are waiting to be sent');
+    const sh = schedSheet_(), row = sh.getLastRow() + 1;
+    sh.getRange(row, 3).setNumberFormat('@');
+    sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
+    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), text, 'Scheduled', new Date(), '', '']]);
+    ensureSchedTrigger_();
     return adminData();
   });
+}
+
+function adminCancelScheduled(id, row) {
+  guard_();
+  return withLock_(() => {
+    const m = scheduled_().find(x => x.row === Number(row) && x.id === Number(id));
+    if (!m) throw new Error('That scheduled message was not found');
+    if (m.status !== 'Scheduled') throw new Error('That message was already ' + m.status.toLowerCase());
+    schedSheet_().getRange(m.row, 4).setValue('Cancelled');
+    return adminData();
+  });
+}
+
+// Run by the timer. Sends what is due, then removes the timer when nothing is left waiting.
+function sendScheduledReplies() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    const sh = schedSheet_(), now = Date.now(), all = scheduled_();
+    const status = {}; rows_().forEach(r => { status[Number(r[0])] = String(r[COL.STATUS - 1]); });
+    all.filter(m => m.status === 'Scheduled' && m.at <= now).forEach(m => {
+      if (status[m.id] === undefined) { sh.getRange(m.row, 4, 1, 4).setValues([['Failed', '', '', 'Booking not found']]); return; }
+      if (status[m.id] === 'Cancelled') { sh.getRange(m.row, 4).setValue('Skipped'); sh.getRange(m.row, 7).setValue('Booking was cancelled'); return; }
+      try { sendReply_(m.id, m.text); sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date()); }
+      catch (e) { Logger.log('Scheduled reply: ' + e); sh.getRange(m.row, 4).setValue('Failed'); sh.getRange(m.row, 7).setValue(clip_(e.message || e, 300)); }
+    });
+    if (!scheduled_().some(m => m.status === 'Scheduled'))
+      ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'sendScheduledReplies').forEach(t => { try { ScriptApp.deleteTrigger(t); } catch (e) {} });
+  } finally { lock.releaseLock(); }
 }
 
 // The private "open your booking" button for emails. The key in the link is what lets the client in.
@@ -1392,7 +1469,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {

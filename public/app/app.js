@@ -363,6 +363,7 @@ function openBooking(id,keep,focus){
   const b=byId(id); if(!b) return; if(!keep){ opener=document.activeElement; } cur=id; if(!keep) saveState();
   menu(false); document.querySelector("header").inert=true; document.querySelector("main").inert=true;
   const scroll=keep&&$("dscroll")?$("dscroll").scrollTop:0;
+  const sched=(D.scheduled||[]).filter(m=>m.id===id).sort((a,c)=>a.at-c.at);
   const pays=D.payments.filter(p=>p.id===id), thread=D.messages.filter(m=>m.id===id).sort((a,c)=>a.ts-c.ts);
   const staff=b.staff.split(",").map(s=>s.trim()).filter(Boolean);
   const [y,m,d]=[D.today.slice(6),D.today.slice(0,2),D.today.slice(3,5)];
@@ -419,8 +420,13 @@ function openBooking(id,keep,focus){
       <button type="button" class="btn" id="nSave">Save notes</button></div></div>
     <div class="sec" id="msgs"><h3>Messages</h3>
       <div class="thread">${thread.map(x=>`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}</small>${esc(x.text)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
+      ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}
+        ${m.status==="Scheduled"?`<button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button>`:""}</div>`).join("")}</div>`:""}
       <div class="f"><label style="width:100%">Reply (emails ${esc(b.email)} and shows in their portal)<textarea id="rText" name="reply" maxlength="2000"></textarea></label>
-      <button type="button" class="btn" id="rSend">Send reply</button></div></div>
+      <button type="button" class="btn" id="rSend">Send reply</button>
+      <span class="or">or</span>
+      <label style="flex:0 1 220px">Send later at<input type="datetime-local" id="rAt" name="send-at" style="width:100%"></label>
+      <button type="button" class="btn ghost" id="rLater">Schedule</button></div></div>
     </div>
     <div class="dbar">
       ${b.status==="Unconfirmed"?`<button type="button" class="btn" id="bConfirm">Confirm booking</button>`:""}
@@ -456,6 +462,18 @@ function openBooking(id,keep,focus){
     busy(btn,async()=>{ setData(await run("adminAddPayment",id,{amount:$("pAmt").value,method:$("pMethod").value,date:py?`${pm}/${pd}/${py}`:"",note:$("pNote").value,refund})); toast(refund?"Refund recorded":"Payment added"); }); };
   $("pType").onchange=e=>{ const r=e.target.value==="refund"; $("pAmt").value=r?(b.paid>0?b.paid:""):(bal(b)>0?bal(b):""); $("pAmt").max=r?b.paid:""; };
   $("nSave").onclick=e=>busy(e.target,async()=>{ setData(await run("adminUpdate",id,{adminNotes:$("nAdmin").value,teamNotes:$("nTeam").value})); toast("Notes saved"); });
+  if(!D.scheduled){ $("rAt").closest("label").remove(); $("rLater").remove(); document.querySelector("#msgs .or").remove(); }
+  else {
+    const soon=new Date(Date.now()+864e5); soon.setHours(9,0,0,0);   // default: tomorrow 9:00 AM
+    const loc=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}T${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+    $("rAt").value=loc(soon); $("rAt").min=loc(new Date());
+    $("rLater").onclick=e=>{ const text=$("rText").value.trim(), at=new Date($("rAt").value).getTime();
+      if(!text){ toast("Write the message first"); $("rText").focus(); return; }
+      if(!(at>Date.now()+60000)){ toast("Pick a time at least a minute from now"); $("rAt").focus(); return; }
+      busy(e.target,async()=>{ setData(await run("adminScheduleReply",id,text,at)); toast("Scheduled for "+etTime(at)); }); };
+    document.querySelectorAll("[data-unsched]").forEach(btn=>btn.onclick=()=>{ if(!confirm("Cancel this scheduled message? It won't be sent.")) return;
+      busy(btn,async()=>{ setData(await run("adminCancelScheduled",id,Number(btn.dataset.unsched))); toast("Scheduled message cancelled"); }); });
+  }
   $("rSend").onclick=e=>{ if(!$("rText").value.trim()) return; busy(e.target,async()=>{ setData(await run("adminReply",id,$("rText").value)); toast("Reply sent"); }); };
   document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>{
     if(!confirm(`Email "${btn.textContent}" to ${b.email}?`)) return;
@@ -591,6 +609,8 @@ function openNewBooking(){
     const btn=$("eSave"); btn.disabled=true;
     save(false).then(d=>{ btn.disabled=false; if(!d) return; const c=d.created||{}; setData(d); if(c.id){ openBooking(c.id); toast(`Booking #${c.id} added`+(c.sentTo?` · emailed ${c.sentTo}`:"")); } }); };
 }
+// A time shown in the business time zone, e.g. "Thu, Dec 3, 9:00 AM ET"
+const etTime=ms=>new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(ms))+" ET";
 function closeDrawer(){ cur=null; $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); document.body.style.overflow="";
   document.querySelector("header").inert=false; document.querySelector("main").inert=false; saveState();
   if(opener&&document.contains(opener)) opener.focus(); opener=null; }
