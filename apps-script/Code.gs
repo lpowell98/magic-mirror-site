@@ -854,7 +854,7 @@ ${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' 
   <td valign="top" width="58%" style="padding:12px 30px 0 0;font-size:9pt;line-height:1.45;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:6px">How to pay:</div>
     <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9pt;line-height:1.45;color:${mu}">
       ${[['Pay online', `Secure payment at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b>`],
-         ['Sign in with', `Booking ID <b style="color:${ink}">${e(m.number)}</b> and your last name`],
+         ['Booking ID #', `<b style="color:${ink}">${e(m.number)}</b> (sign in with it and your last name)`],
          ['Reservation fee', `${money_(CONFIG.DEPOSIT)}, non-refundable, holds your date`],
          ['Questions', `Call ${CONFIG.PHONE}<br>Email ${CONFIG.REPLY_TO}`]]
         .map(p => `<tr><td valign="top" style="padding:0 10px 3px 0;white-space:nowrap;font-weight:bold;color:${ink}">${p[0]}:</td><td valign="top" style="padding:0 0 3px">${p[1]}</td></tr>`).join('')}
