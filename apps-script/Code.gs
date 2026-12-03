@@ -782,8 +782,7 @@ function invoiceModel_(r, payments) {
     event: v.evName, date: evDay ? longDate_(ev) : String(v.date || ''),
     time: [fmtTime_(r[COL.START - 1]), fmtTime_(r[COL.END - 1])].filter(String).join(' – '),
     venue: [v.vName, [v.vAddr, v.vZip].filter(real_).join(' ')].filter(real_),
-    items: v.items, total, paid, balance, schedule,
-    payments: payments || paymentsFor_(r[0])
+    items: v.items, total, paid, balance, schedule: paidOn_(schedule, payments || paymentsFor_(r[0]))
   };
 }
 
@@ -793,6 +792,20 @@ function real_(x) { x = String(x == null ? '' : x).trim(); return !!x && !/^(unk
 function phone_(p) {
   const d = String(p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(p || '').trim();
+}
+
+// Marks each paid schedule line with the payment that completed it: "DEC 2 · CARD".
+function paidOn_(schedule, payments) {
+  const mon = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  let need = 0;
+  return schedule.map(s => {
+    need += s.amount;
+    if (!s.paid) return s;
+    let sum = 0;
+    const p = payments.find(x => (sum += x.amount) >= need - 0.005);
+    const d = p && /^(\d{1,2})\/(\d{1,2})\//.exec(p.date);
+    return d ? Object.assign({}, s, { on: mon[+d[1] - 1] + ' ' + +d[2] + ' · ' + String(p.method).replace(/\s*\(.*\)$/, '').toUpperCase() }) : s;
+  });
 }
 
 // "Packages" design: the site's black header and gold button, and the three purples of the
@@ -809,7 +822,7 @@ function invoiceHtml_(m) {
     ['Event:', kv([['Name', m.event], ['Date', m.date], ['Time', m.time], ['Venue', m.venue.join(', ')]])]];
   const row = (a, b, s) => `<tr><td style="padding:7px 0;border-bottom:1px solid ${line};${s || ''}">${a}</td><td align="right" style="padding:7px 0 7px 12px;border-bottom:1px solid ${line};white-space:nowrap;${s || ''}">${b}</td></tr>`;
   const head = (a, b) => `<tr><td style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${a}</td><td align="right" style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${b}</td></tr>`;
-  const flag = ok => `<span style="font-size:7.5pt;font-weight:bold;letter-spacing:1px;color:${ok ? '#1d6b3a' : BRAND.purple}">${ok ? 'PAID' : 'OPEN'}</span>`;
+  const flag = (ok, on) => `<span style="font-size:7.5pt;font-weight:bold;letter-spacing:1px;color:${ok ? '#1d6b3a' : BRAND.purple}">${ok ? 'PAID' + (on ? ' ' + e(on) : '') : 'OPEN'}</span>`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:letter;margin:0}html,body{height:100%}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}@font-face{font-family:Montserrat;font-weight:100 900;src:url(${BRAND.site}assets/fonts/montserrat-latin.woff2) format("woff2")}</style></head>
 <body style="margin:0;${F};font-size:10pt;line-height:1.4;color:${ink};background:#ffffff">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;height:10.95in"><tr><td valign="top" style="height:1px">
@@ -836,8 +849,7 @@ ${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' 
   <td valign="top" style="padding-right:30px">
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9.5pt">
       ${head('Payment schedule:', '')}
-      ${m.schedule.map(s => row(`<b>${e(s.label)}:</b><br><span style="color:${mu};font-size:8.5pt">${e(s.due)}</span>`, money_(s.amount) + '<br>' + flag(s.paid))).join('')}
-      ${m.payments.map(p => row(`<span style="color:${mu}">Received: ${e(longDate_(p.date).replace(/^\w+, /, ''))} · ${e(p.method)}</span>`, `<span style="color:${mu}">${money_(p.amount)}</span>`)).join('')}
+      ${m.schedule.map(s => row(`<b>${e(s.label)}:</b><br><span style="color:${mu};font-size:8.5pt">${e(s.due)}</span>`, money_(s.amount) + '<br>' + flag(s.paid, s.on))).join('')}
     </table></td>
   <td width="38%" valign="top">
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
