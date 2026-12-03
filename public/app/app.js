@@ -382,7 +382,7 @@ function openBooking(id,keep,focus){
       <dt>Arrive / leave</dt><dd>${esc(b.arrive||"—")} / ${esc(b.depart||"—")}</dd>
       <dt>Package</dt><dd>${esc([b.pkg,b.print,b.xtime].filter(Boolean).join(" · "))}</dd>
       ${b.coupon?`<dt>Promo code</dt><dd><b style="color:var(--accent)">${esc(b.coupon)}</b>${(()=>{ const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); return p?` · ${esc(promoOffText(p))}`:""; })()}</dd>`:""}
-      <dt>Miles</dt><dd>${esc(b.miles||"—")}</dd>
+      <dt>Round-trip miles</dt><dd>${esc(b.miles||"—")}</dd>
       <dt>Booked</dt><dd>${esc(b.created)}</dd>
       ${b.notes?`<dt>Notes</dt><dd>${esc(b.notes)}</dd>`:""}
     </dl></div>
@@ -483,7 +483,7 @@ function editForm(b){
         ${inp("eVName","Venue name",b.vName,'maxlength="150" required',"1 1 100%")}
         ${inp("eVAddr","Address",b.vAddr,'maxlength="300" required',"3 1 220px")}
         ${inp("eVZip","ZIP",b.vZip,'maxlength="20" inputmode="numeric" required',"1 1 90px")}
-        <label style="flex:1 1 90px">Miles<input type="number" id="eMiles" value="${esc(b.miles===""||b.miles==null?"":b.miles)}" min="0" max="500" step="0.1" inputmode="decimal" style="width:100%"></label></div>
+        <label style="flex:1 1 90px">Round-trip miles<input type="number" id="eMiles" value="${esc(b.miles===""||b.miles==null?"":b.miles)}" min="0" max="1000" step="0.1" inputmode="decimal" style="width:100%"></label></div>
       <h4>Client</h4><div class="f">
         ${inp("eFn","First name",b.fn,'maxlength="80" required')}
         ${inp("eLn","Last name",b.ln,'maxlength="80" required')}
@@ -510,20 +510,22 @@ function editValues(){
     vName:v("eVName"), vAddr:v("eVAddr"), vZip:v("eVZip"), fn:v("eFn"), ln:v("eLn"), email:v("eEmail"), phone:v("ePhone"), street:v("eStreet"), zip:v("eZip"),
     times:[...document.querySelectorAll(".eTime:checked")].map(x=>x.value) };
   if($("ePkg").value) f.pkg=$("ePkg").value; if($("ePrint").value) f.print=$("ePrint").value;
-  if($("eMiles").value!=="") f.miles=$("eMiles").value;
+  if($("eMiles").dataset.touched&&$("eMiles").value!=="") f.miles=$("eMiles").value;
   return f;
 }
 function wireEdit(b,busy){
   const sec=$("editSec"), form=$("editForm"), w=editWas(b), promo=editPromo(b);
+  $("eMiles").addEventListener("input",e=>{ e.target.dataset.touched="1"; });
   const show=()=>{ const f=editValues(), s={pkg:f.pkg||w.pkg, print:f.print||w.print, times:f.times, miles:f.miles!==undefined?Math.max(0,Number(f.miles)||0):w.miles};
+    const moved=f.miles===undefined&&(f.vAddr!==b.vAddr||f.vZip!==b.vZip);
     const same=s.pkg===w.pkg&&s.print===w.print&&s.times.join()===w.times.join()&&s.miles===w.miles;
     const t=same?b.total:editPrice(s,promo);
     $("eTotal").innerHTML=same?`Total stays <b>${money(b.total)}</b>`:`New total <b>${money(t)}</b> (was ${money(b.total)})`+
-      (b.paid>0?` · balance after save <b>${money(Math.round((t-b.paid)*100)/100)}</b>`:"")+(b.coupon?` · promo ${esc(b.coupon)} still applies`:"");
-    $("eNotify").checked=$("eNotify").dataset.touched?$("eNotify").checked:!(same&&editValues().date===b.date); };
+      (b.paid>0?` · balance after save <b>${money(Math.round((t-b.paid)*100)/100)}</b>`:"")+(b.coupon?` · promo ${esc(b.coupon)} still applies`:"")+(moved?`<br><small>New venue: the miles and travel fee will be worked out again from Google Maps when you save.</small>`:"");
+    $("eNotify").checked=$("eNotify").dataset.touched?$("eNotify").checked:!(same&&!moved&&f.date===b.date); };
   form.oninput=show; form.onchange=show; $("eNotify").onchange=e=>{ e.target.dataset.touched="1"; };
   $("bEdit").onclick=()=>{ sec.open=true; sec.scrollIntoView({behavior:"smooth"}); $("eDate").focus({preventScroll:true}); };
-  $("eCancel").onclick=()=>{ form.reset(); delete $("eNotify").dataset.touched; $("eMsg").textContent=""; show(); sec.open=false; };
+  $("eCancel").onclick=()=>{ form.reset(); delete $("eNotify").dataset.touched; delete $("eMiles").dataset.touched; $("eMsg").textContent=""; show(); sec.open=false; };
   form.onsubmit=e=>{ e.preventDefault(); $("eMsg").textContent="";
     const bad=[...form.querySelectorAll("input,select")].find(x=>!x.checkValidity());
     if(bad){ $("eMsg").textContent=`Check “${(bad.closest("label")||{}).firstChild?.textContent?.trim()||"this field"}”.`; bad.focus(); return; }
@@ -535,7 +537,7 @@ function wireEdit(b,busy){
         $("eMsg").textContent="Not saved: "+err.message; return null; } };
     busy($("eSave"),async()=>{ const d=await save(false); if(!d) return;
       const ed=d.edit||{}; setData(d);
-      toast(!ed.changed||!ed.changed.length?"No changes to save":`#${b.id} updated`+(ed.newTotal!==ed.oldTotal?` · total ${money(ed.newTotal)}`:"")+(ed.sentTo?` · emailed ${ed.sentTo}`:"")); }); };
+      toast(!ed.changed||!ed.changed.length?"No changes to save":`#${b.id} updated`+(ed.newTotal!==ed.oldTotal?` · total ${money(ed.newTotal)}`:"")+(ed.sentTo?` · emailed ${ed.sentTo}`:"")+(ed.milesNote?` · ${ed.milesNote}`:"")); }); };
   show();
 }
 function closeDrawer(){ cur=null; $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); document.body.style.overflow="";

@@ -6,8 +6,8 @@
  * Script properties (Project Settings > Script properties). None of these go in this file or on GitHub.
  *   PROXY_SECRET       a long random phrase, the same as BOOKING_PROXY_SECRET in Cloudflare Pages.
  *                      Once set, the back end only answers requests that came through the website.
- *   BASE_ADDRESS       where travel is measured from (e.g. your home or storage address). When set, the
- *                      travel fee uses Google Maps driving miles instead of the miles the client typed.
+ *   BASE_ADDRESS       where travel is measured from (e.g. your home or storage address). The travel fee uses
+ *                      Google Maps round-trip driving miles from here to the venue address.
  *   STRIPE_SECRET_KEY  see "Stripe payments" below.
  */
 
@@ -85,6 +85,7 @@ function doPost(e) {
     if (action === 'dates') return json({ ok: true, taken: takenDates_() });
     if (action === 'portalCode') return json(portalCode_(b));
     if (action === 'checkPromo') return json(checkPromo_(b));
+    if (action === 'travel') return json(travelQuote_(b));
     if (action === 'portalVerify') return json(portalVerify_(b));
     if (PORTAL_READS[action]) {
       const f = authRow_(b); if (!f) return json(authError_());
@@ -288,15 +289,32 @@ function cleanDate_(v) {
   return day >= today && day <= today + 4 * 366 ? m[0] : '';
 }
 
-// Driving miles from BASE_ADDRESS (Script properties) to the venue, or null if not set up or not found.
+// Round-trip driving miles from BASE_ADDRESS (Script properties) to the venue and back, or null if not set up
+// or Google Maps can't find the address. The travel fee is charged on round-trip miles (see the pricing page).
+// Answers are cached for 6 hours so the same address doesn't use up the daily Maps quota.
 function routeMiles_(dest) {
   const base = PropertiesService.getScriptProperties().getProperty('BASE_ADDRESS');
-  if (!base) return null;
+  dest = String(dest || '').trim().replace(/\s+/g, ' ').slice(0, 330);
+  if (!base || dest.replace(/[\s,]/g, '').length < 5) return null;
+  const cache = CacheService.getScriptCache(), ck = 'miles:' + sha_(base + '|' + dest.toLowerCase());
+  const hit = cache.get(ck); if (hit) return hit === 'x' ? null : Number(hit);
+  let miles = null;
   try {
     const d = Maps.newDirectionFinder().setOrigin(base).setDestination(dest).setMode(Maps.DirectionFinder.Mode.DRIVING).getDirections();
     const leg = d && d.routes && d.routes[0] && d.routes[0].legs && d.routes[0].legs[0];
-    return leg && leg.distance ? Math.round(leg.distance.value / 1609.344 * 10) / 10 : null;
+    miles = leg && leg.distance ? Math.round(leg.distance.value / 1609.344 * 2 * 10) / 10 : null;
   } catch (e) { Logger.log('Maps: ' + e); return null; }
+  cache.put(ck, miles === null ? 'x' : String(miles), 6 * 3600);
+  return miles;
+}
+
+// Public: the booking page asks for the travel fee once the venue address and ZIP are filled in.
+function travelQuote_(b) {
+  if (limited_('travel-ip:' + REQ.ip, 40, 3600)) return tooMany_();
+  const miles = routeMiles_(clip_(b.vAddr, 300) + ', ' + clip_(b.vZip, 20));
+  if (miles === null) return { ok: false, error: 'NOT_FOUND' };
+  const p = price_({ miles }, null);
+  return { ok: true, miles: p.miles, fee: p.fee };
 }
 
 function createBooking_(b) {
@@ -328,12 +346,11 @@ function createBooking_(b) {
     c.coupon = promo.code;
   }
 
-  // Travel: Google Maps driving miles when BASE_ADDRESS is set; otherwise the miles the client typed.
-  const typed = Math.min(500, Math.max(0, parseFloat(b.miles) || 0));
+  // Travel: round-trip driving miles from Google Maps. Clients don't type miles; if Maps can't find the venue,
+  // there's no travel fee yet and the owner sets the miles in the Dashboard (Edit booking).
   const mapped = routeMiles_(c.vAddr + ', ' + c.vZip);
-  c.miles = mapped === null ? typed : mapped;
-  const milesNote = mapped === null ? (PropertiesService.getScriptProperties().getProperty('BASE_ADDRESS') ? 'Miles typed by client (Google Maps could not find the venue)' : '')
-    : (Math.abs(mapped - typed) > 2 ? `Miles from Google Maps: ${mapped} (client typed ${typed})` : '');
+  c.miles = mapped === null ? 0 : mapped;
+  const milesNote = mapped === null ? 'Google Maps could not find the venue address: set the miles in the Dashboard (Edit booking)' : '';
 
   const sh = sheet_('Bookings');
   const ids = rows_().map(r => Number(r[0]) || 0);
@@ -564,7 +581,7 @@ function notifyOwner_(id, b, p, milesNote, milesChecked) {
         ['Venue', `${e(b.vName)}, ${e(b.vAddr)} ${e(b.vZip)}`], ['Type', e(b.eventType)],
         ['Client', `${e(b.fn)} ${e(b.ln)}<br><a href="mailto:${e(b.email)}" style="color:${BRAND.purple}">${e(b.email)}</a><br>${e(b.phone)}`]]) +
       itemsTable_(p) +
-      eSmall_(`Payment choice: ${e(b.payOpt)}<br>Travel: ${p.miles} miles ${milesChecked ? '(Google Maps)' : '(typed by the client, not checked)'}${milesNote ? '<br>' + e(milesNote) : ''}`) +
+      eSmall_(`Payment choice: ${e(b.payOpt)}<br>Travel: ${milesChecked ? p.miles + ' round-trip miles (Google Maps)' : 'not worked out yet'}${milesNote ? '<br>' + e(milesNote) : ''}`) +
       emailButton_(BRAND.dashboard, 'Open the dashboard') +
       eSmall_(`Or <a href="${ss.getUrl()}" style="color:${BRAND.purple}">open the MMRS Bookings sheet</a>.`)
   });
@@ -1065,10 +1082,16 @@ function adminEditBooking(id, f, opts) {
       if (!Array.isArray(f.times)) throw new Error('Bad extra time');
       now.times = Object.keys(CONFIG.TIMES).filter(t => f.times.indexOf(t) !== -1);
     }
+    let milesNote = '';
     if (f.miles !== undefined && String(f.miles).trim() !== '') {
       const m = Number(f.miles);
-      if (!isFinite(m) || m < 0 || m > 500) throw new Error('Miles must be between 0 and 500');
+      if (!isFinite(m) || m < 0 || m > 1000) throw new Error('Miles must be between 0 and 1000');
       now.miles = Math.round(m * 10) / 10;
+    } else if (changed.indexOf('Venue address') !== -1 || changed.indexOf('Venue ZIP') !== -1) {
+      // New venue and the owner didn't type miles: work them out again from Google Maps.
+      const mapped = routeMiles_(clip_(f.vAddr !== undefined ? f.vAddr : g(COL.VADDR), 300) + ', ' + clip_(f.vZip !== undefined ? f.vZip : g(COL.VZIP), 20));
+      if (mapped !== null) now.miles = mapped;
+      else milesNote = 'Google Maps could not find the new venue address: set the miles by hand';
     }
     const priced = ['pkg', 'print', 'miles'].filter(k => now[k] !== was[k]).concat(now.times.join() !== was.times.join() ? ['times'] : []);
     const oldTotal = num_(g(COL.TOTAL));
@@ -1092,7 +1115,7 @@ function adminEditBooking(id, f, opts) {
       put(COL.FEE, p.fee, '', '$#,##0.00');
       put(COL.TOTAL, p.total, '', '$#,##0.00');
     }
-    if (!changed.length) return { changed: [] };
+    if (!changed.length) return { changed: [], milesNote };
 
     writes.forEach(w => sh.getRange(row, w[0]).setNumberFormat(w[2]).setValue(w[1]));
     sh.getRange(row, COL.BALANCE).setFormula('=AB' + row + '-AC' + row);
@@ -1100,7 +1123,7 @@ function adminEditBooking(id, f, opts) {
     const line = `Edited ${stamp}: ${changed.join(', ')}` + (newTotal !== oldTotal ? ` (total ${money_(oldTotal)} → ${money_(newTotal)})` : '');
     const notes = String(g(COL.ADMIN_NOTES) || '');
     sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue(clip_((notes ? notes + '\n' : '') + line, 5000));
-    return { changed, oldTotal, newTotal, row };
+    return { changed, oldTotal, newTotal, row, milesNote };
   });
 
   let sentTo = '';
@@ -1110,7 +1133,7 @@ function adminEditBooking(id, f, opts) {
     notifyEdited_(r, res);
   }
   const d = adminData();
-  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo };
+  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo, milesNote: res.milesNote };
   return d;
 }
 
