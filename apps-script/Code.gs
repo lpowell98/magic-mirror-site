@@ -967,7 +967,8 @@ function adminData() {
   const blocked = bn < 2 ? [] : bl.getRange(2, 1, bn - 1, 2).getValues().filter(r => r[0])
     .map(r => ({ date: fmtDate_(r[0]), reason: String(r[1] || '') }));
   const promos = promos_().map(p => { const o = Object.assign({}, p); delete o.row; o.problem = promoProblem_(p); return o; });
-  return { bookings, messages, payments, blocked, promos, staff: CONFIG.STAFF.map(s => s.name),
+  const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
+  return { bookings, messages, payments, blocked, promos, prices, staff: CONFIG.STAFF.map(s => s.name),
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
 }
 
@@ -1003,6 +1004,130 @@ function adminUpdate(id, f) {
   });
 }
 
+
+/* ---------------- Edit a booking (Dashboard) ----------------
+   The owner can change what the client typed when they booked. Fields left out stay as they are.
+   Prices always come from CONFIG: when the package, prints, extra time or miles change, the total is
+   worked out again (a promo code on the booking still applies). Payments are kept, and the Balance
+   column is a formula, so it follows the new total. Each save adds a line to the admin notes. */
+const EDIT_FIELDS = {   // key: [column, max length, label, required]
+  type: [COL.TYPE, 80, 'Event type'], evName: [COL.EVNAME, 150, 'Event name', 1], start: [COL.START, 20, 'Start', 1],
+  end: [COL.END, 20, 'End'], arrive: [COL.ARRIVE, 20, 'Arrive'], depart: [COL.DEPART, 20, 'Depart'],
+  vName: [COL.VNAME, 150, 'Venue', 1], vAddr: [COL.VADDR, 300, 'Venue address', 1], vZip: [COL.VZIP, 20, 'Venue ZIP', 1],
+  fn: [COL.FN, 80, 'First name', 1], ln: [COL.LN, 80, 'Last name', 1], email: [COL.EMAIL, 200, 'Email', 1],
+  phone: [COL.PHONE, 40, 'Phone', 1], street: [COL.STREET, 200, 'Client street'], zip: [COL.ZIP, 20, 'Client ZIP']
+};
+const keyByName_ = (tbl, name) => Object.keys(tbl).find(k => tbl[k][0] === name) || '';
+
+// A real MM/DD/YYYY calendar date (past dates allowed, so old bookings can be corrected), or ''.
+function realDate_(v) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || '').trim()); if (!m) return '';
+  const d = new Date(+m[3], +m[1] - 1, +m[2]);
+  return d.getFullYear() === +m[3] && d.getMonth() === +m[1] - 1 && d.getDate() === +m[2] ? m[0] : '';
+}
+
+// f: { date, type, evName, start, end, arrive, depart, vName, vAddr, vZip, miles, fn, ln, email, phone, street, zip,
+//      pkg, print, times: ['t30', ...] }   (pkg/print/times use the CONFIG keys)
+// opts: { notify: email the client the updated booking and invoice, force: save even if the date is booked or blocked }
+function adminEditBooking(id, f, opts) {
+  guard_(); f = f || {}; opts = opts || {};
+  const res = withLock_(() => {
+    const sh = sheet_('Bookings'), row = rowById_(id), r = sh.getRange(row, 1, 1, NCOL).getValues()[0];
+    const g = c => r[c - 1], writes = [], changed = [];
+    const put = (col, v, label, fmt) => { writes.push([col, v, fmt || '@']); if (label) changed.push(label); };
+
+    Object.keys(EDIT_FIELDS).forEach(k => {
+      if (f[k] === undefined) return;
+      const [col, len, label, req] = EDIT_FIELDS[k], v = clip_(f[k], len);
+      if (req && !v) throw new Error(label + ' is required');
+      const old = /^(start|end|arrive|depart)$/.test(k) ? fmtTime_(g(col)) : String(g(col) == null ? '' : g(col)).replace(/^'/, '');
+      if (v !== old) put(col, txt_(v), label);
+    });
+    if (f.email !== undefined && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(clip_(f.email, 200))) throw new Error('Enter a valid email address');
+
+    if (f.date !== undefined) {
+      const d = realDate_(f.date);
+      if (!d) throw new Error('Choose a valid event date');
+      if (d !== fmtDate_(g(COL.DATE))) {
+        if (!opts.force && g(COL.STATUS) !== 'Cancelled' && takenDates_().indexOf(d) !== -1) throw new Error('DATE_TAKEN');
+        put(COL.DATE, d, 'Date');
+      }
+    }
+
+    // Pricing
+    const was = { pkg: keyByName_(CONFIG.PACKAGES, g(COL.PKG)), print: keyByName_(CONFIG.PRINTS, g(COL.PRINT)),
+      times: String(g(COL.XTIME) || '').split(', ').map(n => keyByName_(CONFIG.TIMES, n)).filter(String),
+      miles: Math.max(0, parseFloat(g(COL.MILES)) || 0) };
+    const now = Object.assign({}, was);
+    if (f.pkg !== undefined) { if (!has_(CONFIG.PACKAGES, f.pkg)) throw new Error('Choose a package'); now.pkg = f.pkg; }
+    if (f.print !== undefined) { if (!has_(CONFIG.PRINTS, f.print)) throw new Error('Choose a print option'); now.print = f.print; }
+    if (f.times !== undefined) {
+      if (!Array.isArray(f.times)) throw new Error('Bad extra time');
+      now.times = Object.keys(CONFIG.TIMES).filter(t => f.times.indexOf(t) !== -1);
+    }
+    if (f.miles !== undefined && String(f.miles).trim() !== '') {
+      const m = Number(f.miles);
+      if (!isFinite(m) || m < 0 || m > 500) throw new Error('Miles must be between 0 and 500');
+      now.miles = Math.round(m * 10) / 10;
+    }
+    const priced = ['pkg', 'print', 'miles'].filter(k => now[k] !== was[k]).concat(now.times.join() !== was.times.join() ? ['times'] : []);
+    const oldTotal = num_(g(COL.TOTAL));
+    let newTotal = oldTotal;
+    if (priced.length) {
+      const label = { pkg: 'Package', print: 'Prints', times: 'Extra time', miles: 'Miles' };
+      priced.forEach(k => changed.push(label[k]));
+      if (now.pkg !== was.pkg) put(COL.PKG, CONFIG.PACKAGES[now.pkg][0]);
+      if (now.print !== was.print) put(COL.PRINT, CONFIG.PRINTS[now.print][0]);
+      if (priced.indexOf('times') !== -1) put(COL.XTIME, now.times.map(t => CONFIG.TIMES[t][0]).join(', '));
+      // The promo code on the booking still applies, even if it has since expired or been paused.
+      const coupon = String(g(COL.COUPON) || '');
+      let promo = coupon ? findPromo_(coupon) : null;
+      if (coupon && !promo) {   // code was deleted: keep the dollar discount the booking had
+        const listed = price_(was, null).total, gap = Math.round((listed - oldTotal) * 100) / 100;
+        if (gap > 0) promo = { code: normCode_(coupon), type: 'amount', amount: gap };
+      }
+      const p = price_(now, promo);
+      newTotal = p.total;
+      put(COL.MILES, p.miles || '', '', '0.0');
+      put(COL.FEE, p.fee, '', '$#,##0.00');
+      put(COL.TOTAL, p.total, '', '$#,##0.00');
+    }
+    if (!changed.length) return { changed: [] };
+
+    writes.forEach(w => sh.getRange(row, w[0]).setNumberFormat(w[2]).setValue(w[1]));
+    sh.getRange(row, COL.BALANCE).setFormula('=AB' + row + '-AC' + row);
+    const stamp = Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy h:mm a');
+    const line = `Edited ${stamp}: ${changed.join(', ')}` + (newTotal !== oldTotal ? ` (total ${money_(oldTotal)} → ${money_(newTotal)})` : '');
+    const notes = String(g(COL.ADMIN_NOTES) || '');
+    sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue(clip_((notes ? notes + '\n' : '') + line, 5000));
+    return { changed, oldTotal, newTotal, row };
+  });
+
+  let sentTo = '';
+  if (res.changed.length && opts.notify) {
+    const r = sheet_('Bookings').getRange(res.row, 1, 1, NCOL).getValues()[0];
+    sentTo = String(r[COL.EMAIL - 1]);
+    notifyEdited_(r, res);
+  }
+  const d = adminData();
+  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo };
+  return d;
+}
+
+// Tells the client their booking was updated, with the new details and invoice attached.
+function notifyEdited_(r, res) {
+  const v = bookingView_(r), bal = v.total - v.paid;
+  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
+    subject: `Your booking #${r[0]} has been updated`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
+    htmlBody: eHead_('Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
+        'Here are your booking details as they stand now. Your updated invoice is attached as a PDF.') +
+      eEventFacts_(r, [['Client', esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])]]) +
+      itemsTable_(v) +
+      (res.newTotal !== res.oldTotal ? eP_(v.paid > 0 ? `You've paid ${money_(v.paid)} so far. ` + (bal > 0.005 ? `Balance due: <b>${money_(bal)}</b>.` : 'Nothing more is due.') : '') : '') +
+      portalLink_(r, 'View your booking') +
+      eSmall_("If anything looks wrong, just reply to this email.") + eSign_(),
+    attachments: invoiceAttach_(r) });
+}
 // Tells each newly assigned staff member (who has an email in CONFIG.STAFF) about the event.
 function notifyStaff_(r, staffList) {
   const before = String(r[COL.STAFF - 1] || '').split(',').map(s => s.trim());
@@ -1205,7 +1330,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {
