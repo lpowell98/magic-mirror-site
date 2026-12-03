@@ -823,14 +823,14 @@ function invoiceHtml_(m) {
   const row = (a, b, s) => `<tr><td style="padding:7px 0;border-bottom:1px solid ${line};${s || ''}">${a}</td><td align="right" style="padding:7px 0 7px 12px;border-bottom:1px solid ${line};white-space:nowrap;${s || ''}">${b}</td></tr>`;
   const head = (a, b) => `<tr><td style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${a}</td><td align="right" style="padding:0 0 8px;border-bottom:2px solid ${ink};font-size:11pt;font-weight:bold">${b}</td></tr>`;
   const flag = (ok, on) => `<span style="font-size:7.5pt;font-weight:bold;letter-spacing:1px;color:${ok ? '#1d6b3a' : BRAND.purple}">${ok ? 'PAID' + (on ? ' ' + e(on) : '') : 'OPEN'}</span>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:letter;margin:0}html,body{height:100%}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}@font-face{font-family:Montserrat;font-weight:100 900;src:url(${BRAND.site}assets/fonts/montserrat-latin.woff2) format("woff2")}</style></head>
-<body style="margin:0;${F};font-size:10pt;line-height:1.4;color:${ink};background:#ffffff">
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:letter;margin:0}html,body{height:100%;background:#000000}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}@font-face{font-family:Montserrat;font-weight:100 900;src:url(${BRAND.site}assets/fonts/montserrat-latin.woff2) format("woff2")}</style></head>
+<body style="margin:0;${F};font-size:10pt;line-height:1.4;color:${ink};background:#000000">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;height:10.95in"><tr><td valign="top" style="height:1px">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#000000"><tr>
   <td style="padding:16px 40px;vertical-align:middle"><img src="data:image/png;base64,${LOGO_PNG_B64}" width="104" height="64" alt="Magic Mirror Rental Services"></td>
   <td align="right" style="padding:16px 40px;vertical-align:middle"><span style="display:inline-block;background:${G};color:#0e0b11;font-weight:bold;font-size:11pt;padding:10px 18px">Invoice #${e(m.number)}</span></td></tr></table>
 
-</td></tr><tr><td valign="top" style="padding:20px 40px 0">
+</td></tr><tr><td valign="top" style="padding:20px 40px 0;background:#ffffff">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
   <td valign="bottom" style="font-size:26pt;font-weight:900;line-height:1">Invoice</td>
   <td valign="bottom" align="right" style="font-size:10pt;color:${mu};line-height:1.6">Issued: <b style="color:${ink}">${e(m.issued)}</b><br>Status: <b style="color:${ink}">${e(m.state)}</b></td></tr></table>
@@ -861,7 +861,7 @@ ${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' 
       <td align="right" style="padding:14px 18px;color:${G};font-size:22pt;font-weight:900;white-space:nowrap">${money_(Math.max(0, m.balance))}</td></tr></table>
   </td></tr></table>
 
-</td></tr><tr><td valign="bottom" style="padding:16px 40px 22px">
+</td></tr><tr><td valign="bottom" style="padding:16px 40px 22px;background:#ffffff">
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-top:2px solid ${ink}"><tr>
   <td valign="top" width="66%" style="padding:12px 30px 0 0;font-size:9pt;line-height:1.45;color:${mu}"><div style="font-size:11pt;font-weight:bold;color:${ink};margin-bottom:6px">How to pay:</div>
     <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:9pt;line-height:1.45;color:${mu}">
