@@ -90,6 +90,7 @@ let didSetup=false;
 function setup(){
   if(didSetup) return; didSetup=true;
   D.statuses.forEach(s=>$("fstatus").add(new Option(s,s)));
+  $("fstatus").add(new Option("Needs reply","_reply"));
   [...new Set(D.bookings.map(b=>b.type).filter(Boolean))].sort().forEach(t=>$("ftype").add(new Option(t,t)));
   D.staff.forEach(s=>$("fstaff").add(new Option(s,s)));
   METHODS.forEach(m=>$("qMethod").add(new Option(m,m)));
@@ -107,10 +108,12 @@ $("refresh").onclick=async()=>{ $("refresh").disabled=true; try{ setData(await r
 const today=()=>key(D.today);
 const live=b=>b.status!=="Cancelled";
 const upcoming=()=>D.bookings.filter(b=>live(b)&&key(b.date)>=today()).sort((a,b)=>key(a.date)-key(b.date));
+// "Email button" rows only note that an email went out; they aren't part of the conversation.
+const isTalk=x=>x.via!=="Email button";
 function convos(){
-  const m={}; D.messages.forEach(x=>{ (m[x.id]=m[x.id]||[]).push(x); });
+  const m={}; D.messages.filter(isTalk).forEach(x=>{ (m[x.id]=m[x.id]||[]).push(x); });
   return Object.keys(m).map(id=>{ const list=m[id].sort((a,b)=>a.ts-b.ts); const last=list[list.length-1];
-    return { id:Number(id), list, last, needs:last.from==="Client" }; }).sort((a,b)=>b.last.ts-a.last.ts);
+    return { id:Number(id), list, last, needs:last.from==="Client" }; }).sort((a,b)=>(b.needs-a.needs)||(b.last.ts-a.last.ts));
 }
 const byId=id=>D.bookings.find(b=>b.id===Number(id));
 const daysTo=b=>Math.round((fromKey(key(b.date))-fromKey(today()))/864e5);
@@ -207,24 +210,25 @@ function drawOverview(){
 ["fq","fwhen","fstatus","fpaid","ftype","fstaff"].forEach(id=>$(id).addEventListener("input",drawBookings));
 function drawBookings(){
   const q=$("fq").value.trim().toLowerCase(), w=$("fwhen").value, st=$("fstatus").value, pd=$("fpaid").value, ty=$("ftype").value, sf=$("fstaff").value, t=today();
+  const wait=waiting(), needTag=b=>wait.has(b.id)?` <span class="pill s-Unconfirmed">Needs reply</span>`:"";
   let list=D.bookings.filter(b=>{
     const k=key(b.date);
     if(w==="up"&&k<t) return false; if(w==="past"&&k>=t) return false;
-    if(st&&b.status!==st) return false; if(ty&&b.type!==ty) return false;
+    if(st==="_reply"){ if(!wait.has(b.id)) return false; } else if(st&&b.status!==st) return false; if(ty&&b.type!==ty) return false;
     if(pd==="owe"&&!(bal(b)>0)) return false; if(pd==="paid"&&bal(b)>0) return false;
     if(sf==="-"&&b.staff) return false; if(sf&&sf!=="-"&&b.staff.split(",").map(s=>s.trim()).indexOf(sf)===-1) return false;
     if(q&&![b.id,b.fn,b.ln,b.evName,b.vName,b.email,b.phone,b.vAddr].join(" ").toLowerCase().includes(q)) return false;
     return true;
   });
   list.sort((a,b)=>w==="up"?key(a.date)-key(b.date):key(b.date)-key(a.date));
-  $("tbody").innerHTML=list.map(b=>`<tr data-id="${b.id}"><td><button type="button" class="idbtn" aria-label="Open booking ${b.id}, ${esc(b.fn+" "+b.ln)}">#${b.id}</button></td><td>${esc(pretty(b.date))}</td><td>${esc(b.fn+" "+b.ln)}</td>
+  $("tbody").innerHTML=list.map(b=>`<tr data-id="${b.id}"><td><button type="button" class="idbtn" aria-label="Open booking ${b.id}, ${esc(b.fn+" "+b.ln)}">#${b.id}</button></td><td>${esc(pretty(b.date))}</td><td>${esc(b.fn+" "+b.ln)}${needTag(b)}</td>
     <td class="ev">${esc(b.evName)}</td><td>${esc(b.pkg.replace(" Package",""))}</td><td><span class="pill s-${esc(b.status)}">${esc(b.status)}</span></td>
     <td class="num">${money(b.total)}</td><td class="num ${bal(b)>0?"owe":""}">${money(bal(b))}</td><td>${esc(b.staff||"—")}</td></tr>`).join("")
     ||`<tr><td colspan="9" class="empty">No bookings match.</td></tr>`;
   $("tbody").querySelectorAll("tr[data-id]").forEach(r=>{ r.onclick=()=>openBooking(Number(r.dataset.id)); });
   // phone view: the same list as cards
   $("bcards").innerHTML=list.map(b=>rowHtml(b,`#${b.id} · ${b.fn} ${b.ln} · ${b.pkg.replace(" Package","")}`,{
-    tags:`<span class="tags">${bal(b)>0?`<span class="tag hot">${money(bal(b))} owed</span>`:`<span class="tag">Paid in full</span>`}<span class="tag">${esc(b.staff||"No staff")}</span></span>`,
+    tags:`<span class="tags">${wait.has(b.id)?`<span class="tag hot">Needs reply</span>`:""}${bal(b)>0?`<span class="tag hot">${money(bal(b))} owed</span>`:`<span class="tag">Paid in full</span>`}<span class="tag">${esc(b.staff||"No staff")}</span></span>`,
     actions:quick(b)})).join("")||`<div class="empty">No bookings match.</div>`;
   bindRows($("bcards"));
   $("count").textContent=`${list.length} booking${list.length===1?"":"s"} · ${money(list.reduce((s,b)=>s+b.total,0))} total · ${money(list.reduce((s,b)=>s+Math.max(0,bal(b)),0))} owed`;
@@ -419,7 +423,8 @@ function openBooking(id,keep,focus){
       <label style="width:100%">Team notes (included in staff emails)<textarea id="nTeam" name="team-notes">${esc(b.teamNotes)}</textarea></label>
       <button type="button" class="btn" id="nSave">Save notes</button></div></div>
     <div class="sec" id="msgs"><h3>Messages</h3>
-      <div class="thread">${thread.map(x=>`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}</small>${esc(x.text)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
+      <div class="thread">${thread.map(x=>!isTalk(x)?`<div class="mnote">✉ ${esc(x.text)} · ${esc(x.at)}</div>`
+        :`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}${x.via==="Email"?" · by email":x.via==="Scheduled"?" · scheduled":x.via==="Sheet"?" · from the sheet":""}</small>${esc(x.text)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
       ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}
         ${m.status==="Scheduled"?`<button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button>`:""}</div>`).join("")}</div>`:""}
       <div class="f"><label style="width:100%">Reply (emails ${esc(b.email)} and shows in their portal)<textarea id="rText" name="reply" maxlength="2000"></textarea></label>
@@ -477,7 +482,7 @@ function openBooking(id,keep,focus){
   $("rSend").onclick=e=>{ if(!$("rText").value.trim()) return; busy(e.target,async()=>{ setData(await run("adminReply",id,$("rText").value)); toast("Reply sent"); }); };
   document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>{
     if(!confirm(`Email "${btn.textContent}" to ${b.email}?`)) return;
-    busy(btn,async()=>{ const r=await run("adminResend",id,btn.dataset.send); toast("Sent to "+r.sentTo); }); });
+    busy(btn,async()=>{ const r=await run("adminResend",id,btn.dataset.send); if(r.data) setData(r.data); toast("Sent to "+r.sentTo); }); });
 }
 /* ---------- edit a booking ---------- */
 const EVENT_TYPES=["Baby Shower","Corporate Event","Family Event","Graduation","Holiday & Theme Party","Other","Restaurant, Nightclub or Bar Event","University or Member Event","Wedding"];
