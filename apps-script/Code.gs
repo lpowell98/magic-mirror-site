@@ -317,9 +317,11 @@ function travelQuote_(b) {
   return { ok: true, miles: p.miles, fee: p.fee };
 }
 
-function createBooking_(b) {
+// adm (Dashboard only): { status, notify, force, miles } — no rate limit or terms checkbox, past dates allowed,
+// optional miles typed by the owner, and the client is emailed only when notify is set.
+function createBooking_(b, adm) {
   const today = Utilities.formatDate(new Date(), CONFIG.TZ, 'yyyyMMdd');
-  if (limited_('book-ip:' + REQ.ip, 5, 3600) || limited_('book-day:' + today, 30, 86400)) return tooMany_();
+  if (!adm && (limited_('book-ip:' + REQ.ip, 5, 3600) || limited_('book-day:' + today, 30, 86400))) return tooMany_();
 
   // Only known fields, trimmed and size-limited. Prices always come from CONFIG, never from the browser.
   const LEN = { eventType: 80, evName: 150, start: 20, end: 20, arrive: 20, depart: 20, vName: 150, vAddr: 300, vZip: 20,
@@ -329,7 +331,7 @@ function createBooking_(b) {
   c.pkg = String(b.pkg || ''); c.print = String(b.print || '');
   c.times = Array.isArray(b.times) ? b.times.map(String).filter((t, i, a) => has_(CONFIG.TIMES, t) && a.indexOf(t) === i) : [];
   c.payOpt = ['later', 'deposit', 'full'].indexOf(b.payOpt) !== -1 ? b.payOpt : 'later';
-  c.date = cleanDate_(b.date);
+  c.date = adm ? realDate_(b.date) : cleanDate_(b.date);
 
   const need = ['pkg', 'print', 'email', 'phone', 'evName', 'start', 'vName', 'vAddr', 'vZip', 'fn', 'ln'];
   const miss = need.filter(k => !c[k]);
@@ -337,20 +339,21 @@ function createBooking_(b) {
   if (!c.date) return { ok: false, error: 'Please choose a valid event date.' };
   if (!has_(CONFIG.PACKAGES, c.pkg) || !has_(CONFIG.PRINTS, c.print)) return { ok: false, error: 'Please choose a package and a print option.' };
   if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(c.email)) return { ok: false, error: 'Please enter a valid email address.' };
-  if (!b.terms) return { ok: false, error: 'Terms not accepted' };
-  if (takenDates_().indexOf(c.date) !== -1) return { ok: false, error: 'DATE_TAKEN' };
+  if (!adm && !b.terms) return { ok: false, error: 'Terms not accepted' };
+  if (!(adm && adm.force) && takenDates_().indexOf(c.date) !== -1) return { ok: false, error: 'DATE_TAKEN' };
   let promo = null;
   if (normCode_(c.coupon)) {
-    promo = findPromo_(c.coupon); const why = promoProblem_(promo);
+    promo = findPromo_(c.coupon); const why = adm ? (promo ? '' : "That promo code isn't valid.") : promoProblem_(promo);
     if (why) return { ok: false, error: 'PROMO', message: why };
     c.coupon = promo.code;
   }
 
   // Travel: round-trip driving miles from Google Maps. Clients don't type miles; if Maps can't find the venue,
   // there's no travel fee yet and the owner sets the miles in the Dashboard (Edit booking).
-  const mapped = routeMiles_(c.vAddr + ', ' + c.vZip);
-  c.miles = mapped === null ? 0 : mapped;
-  const milesNote = mapped === null ? 'Google Maps could not find the venue address: set the miles in the Dashboard (Edit booking)' : '';
+  const typed = adm && String(adm.miles == null ? '' : adm.miles).trim() !== '' ? Math.min(1000, Math.max(0, Number(adm.miles) || 0)) : null;
+  const mapped = typed === null ? routeMiles_(c.vAddr + ', ' + c.vZip) : null;
+  c.miles = typed !== null ? typed : mapped === null ? 0 : mapped;
+  const milesNote = typed === null && mapped === null ? 'Google Maps could not find the venue address: set the miles in the Dashboard (Edit booking)' : '';
 
   const sh = sheet_('Bookings');
   const ids = rows_().map(r => Number(r[0]) || 0);
@@ -360,7 +363,7 @@ function createBooking_(b) {
   const key = newKey_();
 
   const values = [
-    id, new Date(), 'Unconfirmed', c.date, txt_(c.eventType), txt_(c.evName), txt_(c.start), txt_(c.end), txt_(c.arrive), txt_(c.depart),
+    id, new Date(), adm && adm.status === 'Confirmed' ? 'Confirmed' : 'Unconfirmed', c.date, txt_(c.eventType), txt_(c.evName), txt_(c.start), txt_(c.end), txt_(c.arrive), txt_(c.depart),
     txt_(c.vName), txt_(c.vAddr), txt_(c.vZip), p.miles || '', p.fee, txt_(c.fn), txt_(c.ln), txt_(c.email), txt_(c.phone), txt_(c.street), txt_(c.zip),
     CONFIG.PACKAGES[c.pkg][0], CONFIG.PRINTS[c.print][0],
     c.times.map(t => CONFIG.TIMES[t][0]).join(', '),
@@ -376,9 +379,10 @@ function createBooking_(b) {
   sh.getRange(row, COL.KEY).setNumberFormat('@').setValue(key);
   if (promo) promoSheet_().getRange(promo.row, 6).setValue(promo.uses + 1);
 
+  if (adm) sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue('Added in the Dashboard ' + Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy h:mm a'));
   const r = sh.getRange(row, 1, 1, NCOL).getValues()[0];
-  notifyOwner_(id, c, p, milesNote, mapped !== null);
-  confirmClient_(id, c, p, r);
+  if (!adm) notifyOwner_(id, c, p, milesNote, mapped !== null);
+  if (!adm || adm.notify) confirmClient_(id, c, p, r);
   return { ok: true, booking: bookingView_(r) };
 }
 
@@ -743,7 +747,7 @@ function contractsFolder_() {
 function paymentsFor_(id) {
   const ps = paymentsSheet_(), n = ps.getLastRow();
   if (n < 2) return [];
-  return ps.getRange(2, 1, n - 1, 4).getValues().filter(p => String(p[0]) === String(id) && num_(p[2]) > 0)
+  return ps.getRange(2, 1, n - 1, 4).getValues().filter(p => String(p[0]) === String(id) && num_(p[2]) !== 0)
     .map(p => ({ date: fmtDate_(p[1]), method: /^stripe/i.test(String(p[3])) ? 'Card (online)' : String(p[3] || 'Payment'), amount: num_(p[2]) }));
 }
 
@@ -854,6 +858,26 @@ function getInvoice_(b, f) {
   if (limited_('invoice:' + f.r[0], 30, 3600)) return tooMany_();
   const pdf = invoicePdf_(f.r);
   return { ok: true, name: pdf.getName(), pdf: Utilities.base64Encode(pdf.getBytes()) };
+}
+
+// Dashboard: add a booking taken by phone or email. f: the same fields as the booking page
+// (eventType, evName, date, start, end, arrive, depart, vName, vAddr, vZip, fn, ln, email, phone, street, zip,
+//  pkg, print, times, coupon, ref). opts: { status: 'Unconfirmed'|'Confirmed', notify, force, miles }
+function adminCreateBooking(f, opts) {
+  guard_(); f = Object.assign({}, f || {}); opts = opts || {};
+  return withLock_(() => {
+    const r = createBooking_(f, { status: opts.status, notify: !!opts.notify, force: !!opts.force, miles: opts.miles });
+    if (!r.ok) throw new Error(r.error === 'DATE_TAKEN' ? 'DATE_TAKEN' : (r.message || r.error));
+    const d = adminData(); d.created = { id: r.booking.id, sentTo: opts.notify ? f.email : '' };
+    return d;
+  });
+}
+
+// Dashboard: the same invoice PDF for any booking. { name, pdf: base64 }
+function adminInvoicePdf(id) {
+  guard_();
+  const pdf = invoicePdf_(sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0]);
+  return { name: pdf.getName(), pdf: Utilities.base64Encode(pdf.getBytes()) };
 }
 
 /* ---------------- Template, details, messages ---------------- */
@@ -1045,7 +1069,8 @@ function realDate_(v) {
 
 // f: { date, type, evName, start, end, arrive, depart, vName, vAddr, vZip, miles, fn, ln, email, phone, street, zip,
 //      pkg, print, times: ['t30', ...] }   (pkg/print/times use the CONFIG keys)
-// opts: { notify: email the client the updated booking and invoice, force: save even if the date is booked or blocked }
+// opts: { notify: email the client the updated booking and invoice, force: save even if the date is booked or blocked,
+//         resign: the contract was signed and the edit changes it, so clear the signature and ask the client to sign again }
 function adminEditBooking(id, f, opts) {
   guard_(); f = f || {}; opts = opts || {};
   const res = withLock_(() => {
@@ -1120,20 +1145,25 @@ function adminEditBooking(id, f, opts) {
     writes.forEach(w => sh.getRange(row, w[0]).setNumberFormat(w[2]).setValue(w[1]));
     sh.getRange(row, COL.BALANCE).setFormula('=AB' + row + '-AC' + row);
     const stamp = Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy h:mm a');
-    const line = `Edited ${stamp}: ${changed.join(', ')}` + (newTotal !== oldTotal ? ` (total ${money_(oldTotal)} → ${money_(newTotal)})` : '');
+    let line = `Edited ${stamp}: ${changed.join(', ')}` + (newTotal !== oldTotal ? ` (total ${money_(oldTotal)} → ${money_(newTotal)})` : '');
+    const resign = !!opts.resign && !!g(COL.SIGNED_AT);
+    if (resign) {   // keep a record of the old signature, then open the contract for signing again
+      line += `. Contract needs signing again; previous one signed by ${g(COL.SIGNER)} on ${fmtStamp_(g(COL.SIGNED_AT))}` + (g(COL.CONTRACT_PDF) ? ` (${g(COL.CONTRACT_PDF)})` : '');
+      sh.getRange(row, COL.SIGNED_AT, 1, 5).clearContent();
+    }
     const notes = String(g(COL.ADMIN_NOTES) || '');
     sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue(clip_((notes ? notes + '\n' : '') + line, 5000));
-    return { changed, oldTotal, newTotal, row, milesNote };
+    return { changed, oldTotal, newTotal, row, milesNote, resign };
   });
 
   let sentTo = '';
-  if (res.changed.length && opts.notify) {
+  if (res.changed.length && (opts.notify || res.resign)) {
     const r = sheet_('Bookings').getRange(res.row, 1, 1, NCOL).getValues()[0];
     sentTo = String(r[COL.EMAIL - 1]);
     notifyEdited_(r, res);
   }
   const d = adminData();
-  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo, milesNote: res.milesNote };
+  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo, milesNote: res.milesNote, resign: !!res.resign };
   return d;
 }
 
@@ -1141,13 +1171,14 @@ function adminEditBooking(id, f, opts) {
 function notifyEdited_(r, res) {
   const v = bookingView_(r), bal = v.total - v.paid;
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-    subject: `Your booking #${r[0]} has been updated`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
-    htmlBody: eHead_('Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
-        'Here are your booking details as they stand now. Your updated invoice is attached as a PDF.') +
+    subject: res.resign ? `Please sign your updated contract (booking #${r[0]})` : `Your booking #${r[0]} has been updated`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
+    htmlBody: eHead_(res.resign ? 'Action needed' : 'Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
+        'Here are your booking details as they stand now. Your updated invoice is attached as a PDF.' +
+        (res.resign ? ' Because the details changed, please sign the updated contract.' : '')) +
       eEventFacts_(r, [['Client', esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])]]) +
       itemsTable_(v) +
       (res.newTotal !== res.oldTotal ? eP_(v.paid > 0 ? `You've paid ${money_(v.paid)} so far. ` + (bal > 0.005 ? `Balance due: <b>${money_(bal)}</b>.` : 'Nothing more is due.') : '') : '') +
-      portalLink_(r, 'View your booking') +
+      portalLink_(r, res.resign ? 'Sign the updated contract' : 'View your booking') +
       eSmall_("If anything looks wrong, just reply to this email.") + eSign_(),
     attachments: invoiceAttach_(r) });
 }
@@ -1248,11 +1279,18 @@ function adminBudgetSave(items) {
 }
 
 // p: { amount, method, date (MM/dd/yyyy), note }
+// p: { amount, method, date, note, refund }. A refund is recorded as a negative payment and lowers Paid.
 function adminAddPayment(id, p) {
   guard_();
   const amt = Math.round(Number(p.amount) * 100) / 100;
   if (!(amt > 0)) throw new Error('Enter an amount above $0');
   return withLock_(() => {
+    if (p.refund) {
+      const paid = num_(sheet_('Bookings').getRange(rowById_(id), COL.PAID).getValue());
+      if (amt > paid + 0.005) throw new Error(`You can refund at most ${money_(paid)}, the amount paid`);
+      recordPayment_(id, -amt, 'Refund · ' + (clip_(p.method, 30) || 'Other'), clip_(p.date, 10), clip_(p.note, 300), '');
+      return adminData();
+    }
     recordPayment_(id, amt, clip_(p.method, 40) || 'Other', clip_(p.date, 10), clip_(p.note, 300), '');
     return adminData();
   });
@@ -1353,7 +1391,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {

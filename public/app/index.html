@@ -193,6 +193,8 @@ details.edit summary span{font-size:13px;color:var(--muted)}details.edit[open] s
 .etotal{background:var(--bg);padding:12px 14px;margin:16px 0 12px;font-variant-numeric:tabular-nums}.etotal b{color:var(--accent)}
 .f label.echeck{flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
 .emsg{color:#ff8a80;min-height:1.2em;margin:8px 0 0}
+.h1row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.h1row .btn{margin-top:8px}
+#editSec:not(details) h4:first-of-type{margin-top:8px}
 
 /* login + dialogs */
 .login{max-width:440px;margin:8vh auto 0;border-top:3px solid var(--accent)}.login h1{margin-top:0}.lmsg{color:var(--accent);min-height:1.5em;margin:12px 0 0}
@@ -370,7 +372,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
   </section>
 
   <section id="v-bookings" class="hidden">
-    <h1>Bookings</h1>
+    <div class="h1row"><h1>Bookings</h1><button type="button" class="btn" id="newBooking">+ New booking</button></div>
     <div class="filters">
       <input id="fq" name="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search name, event, venue, email, ID…" aria-label="Search bookings">
       <select id="fwhen" aria-label="Timeframe"><option value="up">Upcoming</option><option value="past">Past</option><option value="all">All dates</option></select>
