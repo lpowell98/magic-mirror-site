@@ -231,9 +231,9 @@
 .bk .todo .btn{min-height:42px;padding:0 16px;font-size:15px;align-self:flex-start;margin-top:auto}
 .bk .todo li.done .btn{background:transparent;color:var(--ink);border:1.5px solid #4a3d55}
 .bk .todo li.done .btn:hover{border-color:var(--accent)}
-.bk .tabs{display:flex;gap:4px;margin-top:24px;border-bottom:1px solid #3a2f42;overflow-x:auto;scrollbar-width:none}
+.bk .tabs{display:flex;gap:4px;margin-top:24px;box-shadow:inset 0 -1px #3a2f42;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}
 .bk .tabs::-webkit-scrollbar{display:none}
-.bk .tab{flex:none;font:600 15px var(--body);color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px;display:flex;align-items:center;gap:8px;min-height:44px}
+.bk .tab{flex:none;font:600 15px var(--body);color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:8px;min-height:44px}
 .bk .tab:hover{color:var(--ink)}
 .bk .tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
 .bk .tab .cnt{background:var(--purple-light);color:#fff;min-width:20px;height:20px;padding:0 6px;font-size:12px;font-weight:800;display:inline-grid;place-items:center;border-radius:10px}
