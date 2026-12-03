@@ -218,6 +218,78 @@ function travelLookup(){
 }
 $("vAddr").addEventListener("input",travelLookup); $("vZip").addEventListener("input",travelLookup);
 
+/* ===== Address suggestions (Google Places through /api/places) =====
+   Off until GOOGLE_PLACES_KEY is set in Cloudflare; then the venue name, venue address and the client's own
+   address suggest real places as you type, and the venue address has to be one Google knows (or the client
+   says to use it as typed). */
+var PL={on:false,ok:true,session:"",typed:false,picked:""};
+const newSession=()=>{ try{ return crypto.randomUUID(); }catch(e){ return String(Date.now())+Math.random().toString(36).slice(2); } };
+async function plCall(body){
+  const r=await fetch("/api/places",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({session:PL.session},body))});
+  return r.json();
+}
+function plAttach(input,onPick){
+  const wrap=input.parentElement; wrap.classList.add("ac-wrap");
+  const list=document.createElement("ul"); list.className="ac hidden"; list.id=input.id+"-ac"; list.setAttribute("role","listbox");
+  input.insertAdjacentElement("afterend",list);
+  input.setAttribute("role","combobox"); input.setAttribute("aria-autocomplete","list"); input.setAttribute("aria-controls",list.id); input.setAttribute("aria-expanded","false");
+  let items=[], cur=-1, timer=0, seq=0;
+  const close=()=>{ list.classList.add("hidden"); input.setAttribute("aria-expanded","false"); input.removeAttribute("aria-activedescendant"); cur=-1; };
+  const mark=i=>{ cur=i; [...list.children].forEach((li,k)=>li.setAttribute("aria-selected",k===i)); if(i>=0) input.setAttribute("aria-activedescendant",list.id+"-"+i); };
+  const pick=async i=>{ const it=items[i]; if(!it) return; close();
+    try{ const r=await plCall({action:"place",id:it.id}); PL.session=newSession(); if(r.ok) onPick(r.place,it); }catch(e){ PL.ok=false; } };
+  input.addEventListener("input",()=>{
+    if(!PL.on) return; clearTimeout(timer); const q=input.value.trim();
+    if(q.length<3){ close(); return; }
+    timer=setTimeout(async()=>{ const n=++seq; if(!PL.session) PL.session=newSession();
+      let r=null; try{ r=await plCall({action:"suggest",q}); }catch(e){}
+      if(n!==seq) return;
+      if(!r||!r.ok){ if(r&&r.error!=="OFF") PL.ok=false; close(); return; }
+      PL.ok=true; items=r.list;
+      if(!items.length){ close(); return; }
+      list.innerHTML=items.map((it,i)=>`<li role="option" id="${list.id}-${i}" aria-selected="false"><b>${esc(it.main)}</b>${it.sub?`<small>${esc(it.sub)}</small>`:""}</li>`).join("")+`<li class="ac-by" aria-hidden="true">Suggestions from Google</li>`;
+      [...list.querySelectorAll("li[role=option]")].forEach((li,i)=>{ li.onmousedown=e=>{ e.preventDefault(); pick(i); }; });
+      list.classList.remove("hidden"); input.setAttribute("aria-expanded","true"); cur=-1; },250);
+  });
+  input.addEventListener("keydown",e=>{
+    if(list.classList.contains("hidden")) return;
+    if(e.key==="ArrowDown"){ e.preventDefault(); mark(Math.min(items.length-1,cur+1)); }
+    else if(e.key==="ArrowUp"){ e.preventDefault(); mark(Math.max(0,cur-1)); }
+    else if(e.key==="Enter"&&cur>=0){ e.preventDefault(); pick(cur); }
+    else if(e.key==="Escape"){ close(); }
+  });
+  input.addEventListener("blur",()=>setTimeout(close,150));
+}
+const plLine=p=>[p.street,p.city,p.state].filter(Boolean).join(", ")||p.formatted.replace(/, USA$/,"");
+function plVenue(p,fromName){
+  if(p.name && (fromName || !$("vName").value.trim())) $("vName").value=p.name;
+  $("vAddr").value=plLine(p); if(p.zip) $("vZip").value=p.zip;
+  PL.picked=$("vAddr").value; PL.typed=false; plNote("");
+  clearErr($("vAddr")); clearErr($("vName")); if(p.zip) clearErr($("vZip"));
+  if(!p.exact) plNote("That place has no street number. If the venue has one, please add it.");
+  travelLookup(); refreshLight();
+}
+function plNote(t){ let n=$("vAddrNote"); if(!n){ n=document.createElement("div"); n.id="vAddrNote"; n.className="help ac-note"; ($("vAddr-ac")||$("vAddr")).insertAdjacentElement("afterend",n); } n.textContent=t; n.classList.toggle("hidden",!t); }
+$("vAddr").addEventListener("input",()=>{ if($("vAddr").value.trim()!==PL.picked) PL.typed=false; });
+// Venue address must be one Google found, unless lookups are down or the client chooses to keep their own.
+function venueAddrProblem(){
+  return !!PL && PL.on && PL.ok && !PL.typed && $("vAddr").value.trim() && $("vAddr").value.trim()!==PL.picked;
+}
+function showAddrProblem(){
+  const el=$("vAddr"); setErr(el,"Please choose the venue address from the suggestions so we can confirm it. ");
+  const e=$("vAddr-err"), b=document.createElement("button"); b.type="button"; b.className="linkbtn"; b.textContent="Use the address as I typed it";
+  b.onclick=()=>{ PL.typed=true; clearErr(el); clearStepErr(); }; e.appendChild(b);
+  const w=$("bottomWarn"); w.textContent="Please confirm the venue address."; w.classList.remove("hidden");
+  el.scrollIntoView({behavior:SMOOTH,block:"center"}); el.focus({preventScroll:true});
+}
+if(!S.demo) fetch("/api/config").then(r=>r.ok?r.json():{}).then(c=>{
+  if(!c.places) return; PL.on=true;
+  $("vAddr").placeholder="Start typing the venue's address"; $("vName").placeholder="e.g. The Langham, Boston (pick it from the list to fill the address)";
+  plAttach($("vName"),p=>plVenue(p,true));
+  plAttach($("vAddr"),p=>plVenue(p,false));
+  plAttach($("street"),p=>{ $("street").value=plLine(p); if(p.zip) $("zip").value=p.zip; });
+}).catch(()=>{});
+
 /* ===== Totals ===== */
 function lineItems(){
   const items=[];
@@ -275,7 +347,7 @@ const shortName=n=>String(n).replace("Mirror Me Booth - ","").replace(" Print-ou
 function refresh(){ drawPkgs(); drawExtras(); drawPay(); refreshLight(); }
 // cheap update while typing: totals and checks only, no card redraw
 function refreshLight(){
-  document.querySelectorAll("#v-book [data-req]").forEach(el=>{ if(el.value.trim()) clearErr(el); });
+  document.querySelectorAll("#v-book [data-req]").forEach(el=>{ if(el.value.trim() && !(el.id==="vAddr" && venueAddrProblem())) clearErr(el); });
   if($("terms").checked) clearErr($("terms"));
   const items=lineItems().filter(i=>i[0]!=="Travel"||i[1]>0), t=total();
   $("sumBody").innerHTML = S.pkg||items.length ? items.map(([n,p])=>`<tr${p<0?' class="off"':""}><td>${esc(shortName(n))}</td><td>${p<0?"−"+money(-p):money(p)}</td></tr>`).join("") : '<tr><td class="empty">Pick a package to start.</td><td></td></tr>';
@@ -318,6 +390,7 @@ function showMissing(m){
 function nextStep(){
   if(S.step===4){ $("bookBtn").click(); return; }
   const m=missing(S.step); if(m.length){ showMissing(m); return; }
+  if(S.step===3 && venueAddrProblem()){ showAddrProblem(); return; }
   goStep(S.step+1);
 }
 $("nextStepBtn").onclick=$("barNext").onclick=nextStep;

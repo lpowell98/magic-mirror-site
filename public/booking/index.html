@@ -33,6 +33,15 @@
 .bk .home input,.bk .home select,.bk .fs input,.bk .fs select{background:var(--bg)}
 .bk input:focus-visible,.bk select:focus-visible{outline:none;border-color:var(--accent)}
 .bk [aria-invalid="true"]{border-color:#e5484d!important}
+.bk .ac-wrap{position:relative}
+.bk .ac{position:absolute;left:0;right:0;z-index:30;list-style:none;margin:2px 0 0;padding:0;background:#1d1622;border:1px solid #4a3d55;box-shadow:0 12px 28px rgba(0,0,0,.45);max-height:320px;overflow:auto}
+.bk .ac li{padding:10px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.06)}
+.bk .ac li b{display:block;font-weight:600;color:var(--ink)}
+.bk .ac li small{display:block;color:var(--muted);font-size:13px}
+.bk .ac li[aria-selected=true],.bk .ac li[role=option]:hover{background:#2b2133}
+.bk .ac li.ac-by{cursor:default;font-size:11px;color:var(--muted);text-align:right;padding:6px 12px;border:0}
+.bk .ac-note{margin-top:6px}
+.bk .field-err .linkbtn{margin-left:4px;font:inherit;color:var(--accent);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 .bk .field-err{color:#ff8a8f;font-size:13px;font-weight:600;margin-top:6px}
 .bk .home .field-err{color:#c4262d}
 .bk .q{font-weight:600;font-size:15px;margin:18px 0 0}
@@ -415,7 +424,7 @@
 
 /* contract view */
 .bk .backlink{margin:0 0 18px}
-.bk .doc{background:#fff;color:var(--paper-ink);padding:clamp(20px,3vw,44px);max-height:62vh;overflow:auto;font-size:15px;line-height:1.6;overscroll-behavior:contain}
+.bk .doc{background:#fff;color:var(--paper-ink);padding:clamp(20px,3vw,44px);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
 .bk .doc h1{font-size:26px;margin-bottom:14px;color:var(--paper-ink)}
 .bk .doc h2{font-size:18px;margin:24px 0 6px;color:var(--paper-ink)}
 .bk .doc p{margin:0 0 10px}
@@ -819,6 +828,6 @@
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/booking/booking.js?v=10" defer></script>
+<script src="/booking/booking.js?v=12" defer></script>
 </body>
 </html>
