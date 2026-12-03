@@ -1928,7 +1928,9 @@ function reconcileStripe_() {
    Every email is logged in the "Automation Log" tab, so nothing is sent twice. */
 
 const AUTOMATIONS = {
-  contractReminder: true,   // client: 3+ days after booking, contract still unsigned
+  contractReminder: true,   // client: 3+ days after booking, and again 14 days before the event, contract still unsigned
+  templateReminder: true,   // client: chose the Template Design print but no design yet, 30 and 14 days before
+  detailsReminder: true,    // client: event details not confirmed, 14 and 7 days before
   payment14: true,          // client: balance owed, 14 days before the event
   payment7: true,           // client: balance owed, 7 days before
   paymentOverdue: true,     // client: balance still owed 5 days after the event
@@ -2041,6 +2043,32 @@ function dueReminders_() {
           eHead_('Friendly reminder', `${fn}, your contract is waiting.`,
             'Your contract is still waiting for your signature. Open your booking and go to the Contract tab to sign it. It only takes a minute.') +
           tail('Sign your contract', true));
+    }
+    // Second contract nudge, then template and event-details nudges, while the event is still ahead.
+    if (!imported && status !== 'Completed' && until >= 1) {
+      if (AUTOMATIONS.contractReminder && until <= 14 && !r[COL.SIGNED_AT - 1])
+        add(r, 'contract14', client, 'Reminder: please sign your contract',
+          eHead_('Friendly reminder', `${fn}, your event is ${when}.`,
+            'Your contract still needs your signature. Open your booking and go to the Contract tab to sign it. It only takes a minute.') +
+          tail('Sign your contract', true));
+      // Only for clients who chose the Template Design print and haven't picked a design yet.
+      const tplPrint = String(r[COL.PRINT - 1]) === CONFIG.PRINTS.tpl[0];
+      if (AUTOMATIONS.templateReminder && tplPrint && !String(r[COL.TEMPLATE - 1] || '').trim()) {
+        const tpl = kind => add(r, kind, client, 'Choose your print design',
+          eHead_('Action needed', `${fn}, choose your print design.`,
+            `Your event is ${when}. Pick the design for your photo print-outs and add the names or date you want on them. Open your booking and go to the Choose Template tab.`) +
+          tail('Choose your design', true));
+        if (until <= 30 && until > 14) tpl('template30');
+        if (until <= 14) tpl('template14');
+      }
+      if (AUTOMATIONS.detailsReminder && !r[COL.DETAILS_AT - 1]) {
+        const det = kind => add(r, kind, client, 'Please confirm your event details',
+          eHead_('Action needed', `${fn}, please confirm your event details.`,
+            `Your event is ${when}. Tell us your on-site contact, guest count and any setup notes so we arrive ready. Open your booking and go to the Confirm Details tab.`) +
+          tail('Confirm details', true));
+        if (until <= 14 && until > 7) det('details14');
+        if (until <= 7) det('details7');
+      }
     }
     if (bal > 0.005 && status !== 'Completed') {
       if (AUTOMATIONS.payment14 && until <= 14 && until > 7)
