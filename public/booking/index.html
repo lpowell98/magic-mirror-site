@@ -41,11 +41,14 @@
 .bk .ac li[aria-selected=true],.bk .ac li[role=option]:hover{background:#2b2133}
 .bk .ac li.ac-by{cursor:default;font-size:11px;color:var(--muted);text-align:right;padding:6px 12px;border:0}
 .bk .ac-note{margin-top:6px}
-.bk .field-err .linkbtn{margin-left:4px;font:inherit;color:var(--accent);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.bk .field-err .linkbtn{display:flex;margin:8px 0 0;font-size:14px;min-height:38px}
 .bk .field-err{color:#ff8a8f;font-size:13px;font-weight:600;margin-top:6px}
 .bk .home .field-err{color:#c4262d}
 .bk .q{font-weight:600;font-size:15px;margin:18px 0 0}
-.bk .linkbtn{background:none;border:0;padding:0;font:600 16px var(--body);color:var(--accent);text-decoration:underline;text-underline-offset:4px;cursor:pointer;margin-left:8px}
+/* Secondary buttons (Back, Edit, Change date...): outlined so they read as buttons, not links */
+.bk .linkbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:0 18px;background:transparent;border:1.5px solid #6b5878;border-radius:0;font:600 15px var(--body);color:var(--ink);text-decoration:none;cursor:pointer;margin-left:8px;vertical-align:middle;letter-spacing:normal;text-transform:none;line-height:1.2;transition:border-color .15s,color .15s,background .15s}
+.bk .linkbtn:hover{border-color:var(--accent);color:var(--accent)}
+.bk .linkbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .bk .payfs{border:0;margin:24px 0 0;padding:0}
 .bk .payfs legend{font-weight:600;font-size:15px;padding:0}
 .bk .price,.bk .summary td,.bk .paytile span,.bk .kv span,.bk #vFee,.bk #payAmt{font-variant-numeric:tabular-nums}
@@ -437,7 +440,8 @@
 .bk .sigmodes button[aria-pressed="true"]{background:var(--paper-ink);border-color:var(--paper-ink);color:#fff}
 .bk #sigPad{display:block;width:100%;max-width:640px;height:180px;background:#fffbea;border:2px dashed #d8cf9e;touch-action:none;cursor:crosshair}
 .bk .sigtools{display:flex;gap:16px;align-items:center;max-width:640px;margin-top:6px}
-.bk .sigtools .linkbtn{margin:0;color:var(--purple)}
+.bk .sigtools .linkbtn{margin:0;color:var(--paper-ink);border-color:#b9b0c2}
+.bk .sigtools .linkbtn:hover{border-color:var(--purple);color:var(--purple)}
 .bk .chk{display:flex;gap:12px;align-items:flex-start;margin:16px 0;max-width:760px}
 .bk .chk input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--purple)}
 .bk .chk label{margin:0;font-weight:500;font-size:15px;color:var(--paper-ink)}
@@ -828,6 +832,6 @@
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/booking/booking.js?v=12" defer></script>
+<script src="/booking/booking.js?v=13" defer></script>
 </body>
 </html>
