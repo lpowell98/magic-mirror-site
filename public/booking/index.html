@@ -29,6 +29,7 @@
 .bk .hidden{display:none!important}
 .bk label{display:block;font-weight:600;font-size:14px;margin:12px 0 5px}
 .bk .req{color:var(--accent)}
+.bk .muted-note{color:var(--muted);font-weight:400}
 .bk input[type=text],.bk input[type=email],.bk input[type=tel],.bk select{font:16px var(--body);padding:8px 12px;border:2px solid transparent;border-radius:0;background:var(--surface);color:var(--ink);width:100%;min-height:44px}
 .bk .home input,.bk .home select,.bk .fs input,.bk .fs select{background:var(--bg)}
 .bk input:focus-visible,.bk select:focus-visible{outline:none;border-color:var(--accent)}
@@ -625,7 +626,7 @@
         </div>
         <div class="fs">
           <h3 class="kicker">Your venue</h3>
-          <label for="vName">Venue name <span class="req">*</span></label><input type="text" id="vName" name="venue-name" placeholder="e.g. The Langham, Boston" autocomplete="off" required data-req>
+          <label for="vName">Venue name <span class="muted-note">(optional)</span></label><input type="text" id="vName" name="venue-name" placeholder="e.g. The Langham, Boston" autocomplete="off">
           <label for="vAddr">Venue address <span class="req">*</span></label><input type="text" id="vAddr" name="venue-address" autocomplete="off" required data-req>
           <div class="cols2">
             <div><label for="vZip">Venue ZIP code <span class="req">*</span></label><input type="text" id="vZip" name="venue-postcode" inputmode="numeric" autocomplete="off" required data-req></div>
@@ -832,6 +833,6 @@
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/booking/booking.js?v=13" defer></script>
+<script src="/booking/booking.js?v=14" defer></script>
 </body>
 </html>
