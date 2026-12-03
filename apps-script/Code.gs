@@ -868,7 +868,7 @@ ${cards.map((c, i) => `${i ? '<td width="10" style="font-size:1px">&nbsp;</td>' 
       ${[['Pay online', `1. Go to the client portal at <b style="color:${ink}">magicmirrorrentalservices.com/booking</b>`
            + `<br>2. Enter Booking ID # <b style="color:${ink}">${e(m.number)}</b> and last name <b style="color:${ink}">${e(m.last || 'on your booking')}</b>`
            + `<br>3. Select Pay deposit or Pay balance on the Overview tab`],
-         ['Reservation fee', `${money_(CONFIG.DEPOSIT)}, non-refundable, holds your date`],
+         ['Reservation fee', `${money_(CONFIG.DEPOSIT)} is applied to your total, secures your date, and is non-refundable`],
          ['Questions', `Call: ${CONFIG.PHONE}<br>Email: ${CONFIG.REPLY_TO}`]]
         .map(p => `<tr><td valign="top" style="padding:0 10px 3px 0;white-space:nowrap;font-weight:bold;color:${ink}">${p[0]}:</td><td valign="top" style="padding:0 0 3px">${p[1]}</td></tr>`).join('')}
     </table></td>
