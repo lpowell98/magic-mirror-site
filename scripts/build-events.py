@@ -233,6 +233,7 @@ EVENT_PAGES = {
     "wedding": ("wedding-photo-booth", ["Weddings"]),
     "corporate": ("corporate-photo-booth", ["Corporate", "Galas & balls"]),
     "campus": ("prom-and-campus-photo-booth", ["Graduations & proms", "Campus nights"]),
+    "birthday": ("birthday-photo-booth", ["Birthdays"]),
 }
 EVENT_PICKS = 6
 

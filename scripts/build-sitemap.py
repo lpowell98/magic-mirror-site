@@ -14,7 +14,7 @@ SITE = "https://www.magicmirrorrentalservices.com"
 SKIP = {"app", "links"}   # dashboard and link-in-bio are noindex
 # Order in the sitemap: main pages first, then anything new in alphabetical order.
 ORDER = ["", "about-us", "magic-mirror", "wedding-photo-booth", "corporate-photo-booth",
-         "prom-and-campus-photo-booth", "template-gallery", "pricing", "gallery", "faq",
+         "prom-and-campus-photo-booth", "birthday-photo-booth", "template-gallery", "pricing", "gallery", "faq",
          "contact-us", "booking", "privacy", "terms"]
 MAP = PUB / "sitemap.xml"
 HASHES = ROOT / "content" / "sitemap-hashes.json"
