@@ -52,7 +52,7 @@ function show(view){ ["home","book","portal"].forEach(v=>$("v-"+v).classList.tog
 
 /* ===== State ===== */
 const today = new Date(); today.setHours(0,0,0,0);
-const S = { date:new Date(today), view:new Date(today.getFullYear(),today.getMonth(),1), eventType:"", pkg:null, print:null, times:new Set(), payOpt:"later", summaryShown:false, travel:{key:"",miles:0,fee:0} };
+const S = { date:new Date(today), view:new Date(today.getFullYear(),today.getMonth(),1), eventType:"", pkg:null, print:null, times:new Set(), payOpt:"later", tip:0, tipPick:0, summaryShown:false, travel:{key:"",miles:0,fee:0} };
 
 /* ===== Calendar ===== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -299,8 +299,22 @@ function lineItems(){
   const off=promoOff(items.reduce((s,i)=>s+i[1],0));
   if(off>0) items.push([S.promo.label,-off]);
   items.push(["Travel",travelFee()]);
+  if(S.tip>0) items.push([TIP_LABEL,S.tip]);
   return items;
 }
+/* ===== Optional tip: preset amounts or Other. Kept in S.tip and added to the total. ===== */
+const TIP_LABEL="Tip for your attendants", TIPS=[50,75,100];
+const tipVal=v=>{ const n=Math.round(parseFloat(String(v||"").replace(/[^\d.]/g,""))*100)/100; return n>0?Math.min(2000,n):0; };
+function tipTiles(box,pick,withNone,onPick){
+  const opts=(withNone?[[0,"No tip","$0"]]:[]).concat(TIPS.map(v=>[v,"Tip","$"+v]),[["other","Other","$ …"]]);
+  box.innerHTML=opts.map(([v,l,big])=>`<button type="button" data-v="${v}" class="${String(pick)===String(v)?"on":""}" aria-pressed="${String(pick)===String(v)}"><small>${l}</small><span>${big}</span></button>`).join("");
+  box.querySelectorAll("button").forEach(btn=>btn.onclick=()=>onPick(btn.dataset.v==="other"?"other":+btn.dataset.v));
+}
+function drawTip(){
+  tipTiles($("tipRow"),S.tipPick,true,v=>{ S.tipPick=v; $("tipOther").classList.toggle("hidden",v!=="other");
+    S.tip=v==="other"?tipVal($("tipIn").value):v; drawTip(); refreshLight(); drawPay(); if(v==="other") $("tipIn").focus(); });
+}
+$("tipIn").addEventListener("input",()=>{ S.tip=tipVal($("tipIn").value); refreshLight(); drawPay(); });
 /* ===== Promo code: checked by the back end, which also re-checks it when the booking is made ===== */
 // Same rule as the back end: off the package, prints and extra time, never travel.
 function promoOff(sub){
@@ -344,7 +358,7 @@ function missing(step){
   return m;
 }
 const shortName=n=>String(n).replace("Mirror Me Booth - ","").replace(" Print-out"," print").replace(/^Additional Time \((.+?)\)$/,(m,t)=>"Extra time, "+t.replace("2 hour","2 hours")).replace(/^Travel$/,"Travel fee");
-function refresh(){ drawPkgs(); drawExtras(); drawPay(); refreshLight(); }
+function refresh(){ drawPkgs(); drawExtras(); drawTip(); drawPay(); refreshLight(); }
 // cheap update while typing: totals and checks only, no card redraw
 function refreshLight(){
   document.querySelectorAll("#v-book [data-req]").forEach(el=>{ if(el.value.trim() && !(el.id==="vAddr" && venueAddrProblem())) clearErr(el); });
@@ -431,7 +445,7 @@ $("bookBtn").onclick=async()=>{
       email:b.email, phone:b.phone, evName:b.evName, start:b.start, end:b.end,
       arrive:b.arrive, depart:b.depart, vName:b.vName, vAddr:b.vAddr, vZip:b.vZip, fn:b.fn, ln:b.ln,
       street:$("street").value, zip:$("zip").value, coupon:S.promo?S.promo.code:"", ref:$("ref").value,
-      payOpt:S.payOpt, terms:$("terms").checked };
+      payOpt:S.payOpt, tip:S.tip, terms:$("terms").checked };
     try{
       payload.ts=await mmTS.token($("tsBook"));
       const r=await api(null,payload);
@@ -481,10 +495,29 @@ function renderPortal(b,isNew){
   $("payBtn").onclick=()=>startPay($("payAmt").value,$("payBtn"));
   $("payBtn").disabled=!(due>0.005); $("payCard").classList.toggle("paid",!(due>0.005));
   if(!(due>0.005)) $("payNote").textContent="Your booking is paid in full. Thank you!";
+  drawTipCard(b,due);
   const ok=/^(booked|confirmed|paid)/i.test(b.status||"");
   $("phead").innerHTML=`<div><h2>${esc(b.evName||"Your event")}</h2><p>${esc(niceDate(b.date))}${b.start?" · "+esc(time):""}${b.vName?" · "+esc(b.vName):""}</p></div><span class="pill${ok?" ok":""}">${esc(b.status||"")}</span>`;
   S.cur=b; S.tab="bookings";
   renderTabs(); selectTab("bookings"); show("portal");
+}
+
+/* ===== Portal: optional tip card. Takes the payment card's place once the booking is paid in full. ===== */
+function drawTipCard(b,due){
+  const card=$("tipCard"), done=!(due>0.005), tip=+b.tip||0;
+  card.classList.toggle("hidden",b.status==="Cancelled"); card.classList.toggle("wide",!done); $("payCard").classList.toggle("hidden",done);
+  const past=(parseDay(b.date)||new Date(8.64e15))<new Date(new Date().toDateString());
+  $("tipLead").innerHTML= tip>0&&done ? `<b>Thank you for your ${money(tip)} tip!</b> It goes to the attendants who ran your booth. You're welcome to add more any time.`
+    : tip>0 ? `<b>Your ${money(tip)} tip is included in your balance.</b> Thank you! It goes to the attendants who run your booth.`
+    : done&&past ? `<b>Your booking is paid in full.</b> If our attendants made your night, you can leave them an optional tip. 100% goes to the team who ran your booth.`
+    : `Want to thank your attendants? You can leave an optional tip now or after your event. 100% goes to the team who runs your booth.`;
+  S.ptip=S.ptip||75;
+  const pick=v=>{ S.ptip=v; tipTiles($("pTipRow"),v,false,pick); if(v!=="other"){ $("pTipAmt").value=(+v).toFixed(2); } else { $("pTipAmt").value=""; $("pTipAmt").focus(); } label(); };
+  const label=()=>{ const v=tipVal($("pTipAmt").value); $("tipBtn").textContent=v?`Leave a ${money(v).replace(".00","")} tip`:"Leave a tip"; };
+  tipTiles($("pTipRow"),S.ptip,false,pick); if(S.ptip!=="other") $("pTipAmt").value=(+S.ptip).toFixed(2); label();
+  $("pTipAmt").oninput=()=>{ const v=tipVal($("pTipAmt").value); const m=TIPS.includes(v)?v:"other"; if(m!==S.ptip){ S.ptip=m; tipTiles($("pTipRow"),m,false,pick); } label(); };
+  $("tipNote").textContent="";
+  $("tipBtn").onclick=()=>startTip($("pTipAmt").value,$("tipBtn"));
 }
 
 /* ===== Portal: to-do list + simple tabs ===== */
@@ -554,7 +587,7 @@ function drawInvoice(){
     </div>
     <table class="inv-tbl"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>${b.items.map(([n,p])=>`<tr${p<0?' class="off"':""}><td>${esc(n)}</td><td>${money(p)}</td></tr>`).join("")}</tbody></table>
     <div class="inv-split">
-      <table class="inv-tbl inv-sched"><thead><tr><th>Payment schedule</th><th></th></tr></thead><tbody>${sched.map(([l,d,a,ok])=>`<tr><td><b>${l}</b><span>${esc(d)}</span></td><td>${money(a)}<span class="flag${ok?" ok":""}">${ok?"Paid":"Open"}</span></td></tr>`).join("")}${pays.map(x=>`<tr class="rcv"><td>Received ${esc(SHORT.format(parseDay(x.date)||new Date()))} · ${esc(x.method)}</td><td>${money(x.amount)}</td></tr>`).join("")}</tbody></table>
+      <table class="inv-tbl inv-sched"><thead><tr><th>Payment schedule</th><th></th></tr></thead><tbody>${sched.map(([l,d,a,ok])=>`<tr><td><b>${l}</b><span>${esc(d)}</span></td><td>${money(a)}<span class="flag${ok?" ok":""}">${ok?"Paid":"Open"}</span></td></tr>`).join("")}${pays.map(x=>`<tr class="rcv"><td>${x.tip?"Tip received":"Received"} ${esc(SHORT.format(parseDay(x.date)||new Date()))} · ${esc(x.method)}</td><td>${money(x.amount)}</td></tr>`).join("")}</tbody></table>
       <div><table class="inv-tbl"><thead><tr><th>Summary</th><th></th></tr></thead><tbody><tr><td><b>Total</b></td><td><b>${money(total)}</b></td></tr><tr><td>Paid to date</td><td>${money(paid)}</td></tr></tbody></table>
         <div class="inv-due"><b>Balance due</b><span>${money(Math.max(0,due))}</span></div></div>
     </div>
@@ -876,11 +909,22 @@ async function startPay(amount,btn){
   btn.disabled=false; btn.textContent="Make payment";
 }
 
+async function startTip(amount,btn){
+  const note=$("tipNote"), amt=tipVal(amount), was=btn.textContent;
+  if(!(amt>=1)){ note.textContent="Enter a tip of at least $1.00."; $("pTipAmt").focus(); return; }
+  btn.disabled=true; btn.textContent="Opening secure payment…"; note.textContent="";
+  try{ const r=await api(null,{action:"tip",...auth(),amount:amt});
+    if(r.ok&&r.url){ location.href=r.url; return; }
+    note.textContent=r.error==="Unknown action"?"Tips aren't available just yet. Please try again soon.":(r.error||"We couldn't start the payment. Please try again.");
+  }catch(e){ note.textContent="We couldn't reach the payment system. Please try again, or email inquiries@magicmirrorrentalservices.com."; }
+  btn.disabled=false; btn.textContent=was;
+}
+
 /* ===== Deep link from emails and Stripe: /booking/?id=123&k=<private key>[&paid=cs_…|&paycancel=1]
    Older emails use &ln=Smith instead of a key; those go through the emailed-code step. ===== */
 (async()=>{ const q=new URLSearchParams(location.search), id=q.get("id"), ln=q.get("ln");
   if(!id) return;
-  const key=q.get("k")||keys.get(id), paid=q.get("paid"), cancelled=q.get("paycancel");
+  const key=q.get("k")||keys.get(id), paid=q.get("paid"), cancelled=q.get("paycancel"), wantTip=q.get("tip");
   $("mId").value=id; if(ln) $("mSur").value=ln;
   history.replaceState(null,"",location.pathname+"?id="+encodeURIComponent(id));   // keep the key out of the address bar
   if(!key){ if(ln) $("searchBtn").click(); return; }
@@ -888,7 +932,9 @@ async function startPay(amount,btn){
     if(paid){
       $("manageMsg").textContent="Confirming your payment…";
       const r=await api(null,{action:"confirmPay",id,key,session:paid});
-      if(r.ok){ openWithBooking(r.booking,false); $("manageMsg").textContent=""; $("payBtn").scrollIntoView({block:"center"});
+      if(r.ok){ openWithBooking(r.booking,false); $("manageMsg").textContent="";
+        if(r.tip){ $("tipCard").scrollIntoView({block:"center"}); $("tipNote").textContent="Thank you! Your "+money(r.amount)+" tip was received and goes to your attendants. A receipt is on its way to your email."; return; }
+        $("payBtn").scrollIntoView({block:"center"});
         $("payNote").textContent="Thank you! Your payment of "+money(r.amount)+" was received. A receipt is on its way to your email."; return; }
       $("manageMsg").textContent=r.error||"We couldn't confirm your payment yet. If you were charged, we'll update your booking shortly.";
     }
@@ -896,7 +942,9 @@ async function startPay(amount,btn){
     if(!r.ok){ $("manageMsg").textContent="That link has expired. Enter your last name and click Search, and we'll email you a code."; return; }
     if(!paid) $("manageMsg").textContent="";
     openWithBooking(r.booking,false);
-    if(cancelled){ $("payBtn").scrollIntoView({block:"center"}); $("payNote").textContent="Payment cancelled. Nothing was charged."; }
+    if(cancelled){ const tc=!$("tipCard").classList.contains("hidden")&&$("payCard").classList.contains("hidden");
+      (tc?$("tipCard"):$("payBtn")).scrollIntoView({block:"center"}); $(tc?"tipNote":"payNote").textContent="Payment cancelled. Nothing was charged."; }
+    else if(wantTip&&!$("tipCard").classList.contains("hidden")){ $("tipCard").scrollIntoView({block:"center"}); $("tipBtn").focus({preventScroll:true}); }
   }catch(e){ $("manageMsg").textContent="We couldn't reach the booking system. Please try again."; }
 })();
 
@@ -905,6 +953,6 @@ async function startPay(amount,btn){
    to the booking system. Never runs on the live domain. ===== */
 if(/\.pages\.dev$|^localhost$|^127\./.test(location.hostname) && new URLSearchParams(location.search).get("demo")){
   S.demo=true;
-  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Mirror Me Booth - Silver Package",850],["Custom Design Print-out",75],["Additional Time (1 hour)",100],["Travel",12.75]],total:1037.75,paid:250,created:"12/02/2026 9:15 PM EST",payments:[{date:"12/02/2026",method:"Card (online)",amount:250}],signedAt:"demo"},false);
+  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Mirror Me Booth - Silver Package",850],["Custom Design Print-out",75],["Additional Time (1 hour)",100],["Travel",12.75]],total:1037.75,paid:250,created:"12/02/2026 9:15 PM EST",payments:[{date:"12/02/2026",method:"Card (online)",amount:250}],tip:0,signedAt:"demo"},false);
   const t=new URLSearchParams(location.search).get("demo"); if(TABS.some(x=>x[0]===t)) selectTab(t);
 }

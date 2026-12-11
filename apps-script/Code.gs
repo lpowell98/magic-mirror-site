@@ -38,8 +38,10 @@ const COL = { ID:1, CREATED:2, STATUS:3, DATE:4, TYPE:5, EVNAME:6, START:7, END:
   PKG:22, PRINT:23, XTIME:24, COUPON:25, REF:26, PAYOPT:27, TOTAL:28, PAID:29, BALANCE:30, NOTES:31,
   SIGNED_AT:32, SIGNER:33, SIGN_IP:34, CONTRACT_PDF:35, MODEL_RELEASE:36,
   TEMPLATE:37, TEMPLATE_TEXT:38, ONSITE_NAME:39, ONSITE_PHONE:40, GUESTS:41, SETUP_NOTES:42, DETAILS_AT:43,
-  STAFF:44, ADMIN_NOTES:45, TEAM_NOTES:46, KEY:47 };
-const NCOL = 47;
+  STAFF:44, ADMIN_NOTES:45, TEAM_NOTES:46, KEY:47, TIP:48 };
+const NCOL = 48;
+// Optional tip for the attendants: kept in the Tip column and included in Total, so Paid and Balance work as before.
+const TIP_MAX = 2000, TIP_LABEL = 'Tip for your attendants';
 
 /* ---------------- HTTP ----------------
    Every request comes through the website's /api/booking (functions/api/booking.js), which checks
@@ -65,7 +67,7 @@ const PORTAL_READS = {
 };
 const PORTAL_WRITES = {
   sign: signContract_, template: saveTemplate_, details: saveDetails_, message: addMessage_,
-  pay: startPayment_, confirmPay: confirmPayment_
+  pay: startPayment_, confirmPay: confirmPayment_, tip: startTip_
 };
 
 function doPost(e) {
@@ -129,7 +131,11 @@ function ensureCols_() {
   if (sh.getMaxColumns() < NCOL) sh.insertColumnsAfter(sh.getMaxColumns(), NCOL - sh.getMaxColumns());
   const head = sh.getRange(1, COL.STAFF, 1, 4), h = head.getValues()[0];
   if (!h[0] || !h[3]) head.setValues([['Staff', 'Admin Notes', 'Team Notes', 'Portal Key']]).setFontWeight('bold');
+  const tipHead = sh.getRange(1, COL.TIP);
+  if (!tipHead.getValue()) tipHead.setValue('Tip').setFontWeight('bold');
 }
+// A tip amount from the browser or the Dashboard: dollars and cents between 0 and TIP_MAX.
+function tipAmt_(v) { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, '')) * 100) / 100; return isFinite(n) && n > 0 ? Math.min(TIP_MAX, n) : 0; }
 
 /* ---------------- Safety helpers ---------------- */
 
@@ -360,6 +366,8 @@ function createBooking_(b, adm) {
   const ids = rows_().map(r => Number(r[0]) || 0);
   const id = Math.max(CONFIG.FIRST_ID, Number(PropertiesService.getScriptProperties().getProperty('LAST_DELETED_ID') || 0), ...ids) + 1;   // a deleted booking's number is never reused
   const p = price_(c, promo);
+  const tip = tipAmt_(b.tip);
+  if (tip > 0) { p.items.push([TIP_LABEL, tip]); p.total = Math.round((p.total + tip) * 100) / 100; p.tip = tip; }
   const row = sh.getLastRow() + 1;
   const key = newKey_();
 
@@ -378,6 +386,7 @@ function createBooking_(b, adm) {
   [COL.FEE, COL.TOTAL, COL.PAID, COL.BALANCE].forEach(col => sh.getRange(row, col).setNumberFormat('$#,##0.00'));
   sh.getRange(row, 1, 1, values.length).setValues([values]);
   sh.getRange(row, COL.KEY).setNumberFormat('@').setValue(key);
+  sh.getRange(row, COL.TIP).setNumberFormat('$#,##0.00').setValue(tip || '');
   if (promo) promoSheet_().getRange(promo.row, 6).setValue(promo.uses + 1);
 
   if (adm) sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue('Added in the Dashboard ' + Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy h:mm a'));
@@ -562,14 +571,16 @@ function bookingView_(r) {
   const pr = byName(CONFIG.PRINTS, g(COL.PRINT)); if (pr) items.push(CONFIG.PRINTS[pr]);
   String(g(COL.XTIME) || '').split(', ').filter(String).forEach(n => { const t = byName(CONFIG.TIMES, n); if (t) items.push(CONFIG.TIMES[t]); });
   if (Number(g(COL.FEE)) > 0) items.push(['Travel', Number(g(COL.FEE))]);
-  // A promo discount is whatever the stored total is below the listed prices.
-  const coupon = String(g(COL.COUPON) || ''), gap = Math.round((items.reduce((s, i) => s + i[1], 0) - (Number(g(COL.TOTAL)) || 0)) * 100) / 100;
+  // A promo discount is whatever the stored total (less any tip) is below the listed prices.
+  const tip = num_(g(COL.TIP));
+  const coupon = String(g(COL.COUPON) || ''), gap = Math.round((items.reduce((s, i) => s + i[1], 0) - ((Number(g(COL.TOTAL)) || 0) - tip)) * 100) / 100;
   if (coupon && gap > 0) items.splice(items.length - (Number(g(COL.FEE)) > 0 ? 1 : 0), 0, ['Promo code ' + coupon, -gap]);
+  if (tip > 0) items.push([TIP_LABEL, tip]);
   return {
     id: g(COL.ID), key: keyOf_(r), date: fmtDate_(g(COL.DATE)), status: g(COL.STATUS), start: g(COL.START), end: g(COL.END),
     arrive: g(COL.ARRIVE), depart: g(COL.DEPART), evName: g(COL.EVNAME), vName: g(COL.VNAME), vAddr: g(COL.VADDR),
     vZip: g(COL.VZIP), fn: g(COL.FN), ln: g(COL.LN), email: g(COL.EMAIL), phone: g(COL.PHONE),
-    items, total: Number(g(COL.TOTAL)) || 0, paid: Number(g(COL.PAID)) || 0,
+    items, total: Number(g(COL.TOTAL)) || 0, paid: Number(g(COL.PAID)) || 0, tip,
     signedAt: g(COL.SIGNED_AT) ? fmtStamp_(g(COL.SIGNED_AT)) : '',
     created: g(COL.CREATED) ? fmtStamp_(g(COL.CREATED)) : '', street: g(COL.STREET), zip: g(COL.ZIP),
     template: g(COL.TEMPLATE) || '', templateText: g(COL.TEMPLATE_TEXT) || '', customPrint: g(COL.PRINT) === CONFIG.PRINTS.cus[0],
@@ -754,8 +765,9 @@ function contractsFolder_() {
 function paymentsFor_(id) {
   const ps = paymentsSheet_(), n = ps.getLastRow();
   if (n < 2) return [];
-  return ps.getRange(2, 1, n - 1, 4).getValues().filter(p => String(p[0]) === String(id) && num_(p[2]) !== 0)
-    .map(p => ({ date: fmtDate_(p[1]), method: /^stripe/i.test(String(p[3])) ? 'Card (online)' : String(p[3] || 'Payment'), amount: num_(p[2]) }));
+  return ps.getRange(2, 1, n - 1, 5).getValues().filter(p => String(p[0]) === String(id) && num_(p[2]) !== 0)
+    .map(p => ({ date: fmtDate_(p[1]), method: /^stripe/i.test(String(p[3])) ? 'Card (online)' : String(p[3] || 'Payment'), amount: num_(p[2]),
+      tip: /^tip\b/i.test(String(p[4])) }));
 }
 
 // Everything the invoice shows, worked out once so the PDF and the portal always agree.
@@ -1061,7 +1073,7 @@ function adminData() {
     vName: String(r[COL.VNAME - 1]), vAddr: String(r[COL.VADDR - 1]), vZip: String(r[COL.VZIP - 1]), miles: r[COL.MILES - 1],
     fn: String(r[COL.FN - 1]), ln: String(r[COL.LN - 1]), email: String(r[COL.EMAIL - 1]), phone: String(r[COL.PHONE - 1]),
     pkg: String(r[COL.PKG - 1]), print: String(r[COL.PRINT - 1]), xtime: String(r[COL.XTIME - 1]),
-    total: num_(r[COL.TOTAL - 1]), paid: num_(r[COL.PAID - 1]), notes: String(r[COL.NOTES - 1]),
+    total: num_(r[COL.TOTAL - 1]), paid: num_(r[COL.PAID - 1]), tip: num_(r[COL.TIP - 1]), notes: String(r[COL.NOTES - 1]),
     signedAt: r[COL.SIGNED_AT - 1] ? fmtStamp_(r[COL.SIGNED_AT - 1]) : '', signer: String(r[COL.SIGNER - 1]),
     pdf: String(r[COL.CONTRACT_PDF - 1]), template: String(r[COL.TEMPLATE - 1]), templateText: String(r[COL.TEMPLATE_TEXT - 1]),
     onsiteName: String(r[COL.ONSITE_NAME - 1]), onsitePhone: String(r[COL.ONSITE_PHONE - 1]), guests: String(r[COL.GUESTS - 1]),
@@ -1218,7 +1230,8 @@ function adminEditBooking(id, f, opts) {
       else milesNote = 'Google Maps could not find the new venue address: set the miles by hand';
     }
     const priced = ['pkg', 'print', 'miles'].filter(k => now[k] !== was[k]).concat(now.times.join() !== was.times.join() ? ['times'] : []);
-    const oldTotal = num_(g(COL.TOTAL));
+    const oldTotal = num_(g(COL.TOTAL)), oldTip = num_(g(COL.TIP));
+    const newTip = f.tip !== undefined ? tipAmt_(f.tip) : oldTip;
     let newTotal = oldTotal;
     if (priced.length) {
       const label = { pkg: 'Package', print: 'Prints', times: 'Extra time', miles: 'Miles' };
@@ -1230,15 +1243,20 @@ function adminEditBooking(id, f, opts) {
       const coupon = String(g(COL.COUPON) || '');
       let promo = coupon ? findPromo_(coupon) : null;
       if (coupon && !promo) {   // code was deleted: keep the dollar discount the booking had
-        const listed = price_(was, null).total, gap = Math.round((listed - oldTotal) * 100) / 100;
+        const listed = price_(was, null).total, gap = Math.round((listed - (oldTotal - oldTip)) * 100) / 100;
         if (gap > 0) promo = { code: normCode_(coupon), type: 'amount', amount: gap };
       }
       const p = price_(now, promo);
-      newTotal = p.total;
+      newTotal = Math.round((p.total + newTip) * 100) / 100;
       put(COL.MILES, p.miles || '', '', '0.0');
       put(COL.FEE, p.fee, '', '$#,##0.00');
-      put(COL.TOTAL, p.total, '', '$#,##0.00');
     }
+    if (Math.abs(newTip - oldTip) > 0.005) {
+      changed.push('Tip');
+      put(COL.TIP, newTip || '', '', '$#,##0.00');
+      if (!priced.length) newTotal = Math.round((oldTotal - oldTip + newTip) * 100) / 100;
+    }
+    if (Math.abs(newTotal - oldTotal) > 0.005) put(COL.TOTAL, newTotal, '', '$#,##0.00');
     if (!changed.length) return { changed: [], milesNote };
 
     writes.forEach(w => sh.getRange(row, w[0]).setNumberFormat(w[2]).setValue(w[1]));
@@ -1390,9 +1408,25 @@ function adminAddPayment(id, p) {
       recordPayment_(id, -amt, 'Refund · ' + (clip_(p.method, 30) || 'Other'), clip_(p.date, 10), clip_(p.note, 300), '');
       return adminData();
     }
+    if (p.tip) {   // a tip handed over (cash, Venmo…): raises Tip and Total as well as Paid, so the balance stays the same
+      const tip = tipAmt_(amt);
+      recordPayment_(id, tip, clip_(p.method, 40) || 'Other', clip_(p.date, 10), ('Tip ' + clip_(p.note, 290)).trim(), '');
+      addTip_(id, tip);
+      return adminData();
+    }
     recordPayment_(id, amt, clip_(p.method, 40) || 'Other', clip_(p.date, 10), clip_(p.note, 300), '');
     return adminData();
   });
+}
+
+// Raises the Tip and Total columns of a booking. Callers hold the script lock.
+function addTip_(id, amt) {
+  const sh = sheet_('Bookings'), row = rowById_(id);
+  const tip = sh.getRange(row, COL.TIP), tot = sh.getRange(row, COL.TOTAL);
+  tip.setNumberFormat('$#,##0.00').setValue(Math.round((num_(tip.getValue()) + amt) * 100) / 100);
+  tot.setValue(Math.round((num_(tot.getValue()) + amt) * 100) / 100);
+  const notes = sh.getRange(row, COL.ADMIN_NOTES), old = String(notes.getValue() || '');
+  notes.setNumberFormat('@').setValue(clip_((old ? old + '\n' : '') + `Tip ${money_(amt)} added ${Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy h:mm a')}`, 5000));
 }
 
 // Adds a row to the Payments tab and raises Paid on the booking. Callers hold the script lock.
@@ -1942,13 +1976,43 @@ function startPayment_(b, f) {
   return { ok: true, url: s.url };
 }
 
+// b: { id, ln, amount } → { ok, url } of a Stripe Checkout page for an optional tip.
+// A tip is paid on its own (any time, even when the booking is paid in full) and never counts toward the balance.
+function startTip_(b, f) {
+  if (limited_('pay:' + f.r[0], 20, 3600)) return tooMany_();
+  const r = f.r, amt = Math.round(Number(b.amount) * 100) / 100;
+  if (String(r[COL.STATUS - 1]) === 'Cancelled') return { ok: false, error: 'This booking was cancelled.' };
+  if (!(amt >= 1) || amt > TIP_MAX) return { ok: false, error: `Enter a tip between $1.00 and ${money_(TIP_MAX)}.` };
+  const id = String(r[0]), back = portalUrl_(id, keyOf_(r));
+  const s = stripe_('post', 'checkout/sessions', {
+    mode: 'payment',
+    success_url: back + '&paid={CHECKOUT_SESSION_ID}',
+    cancel_url: back + '&paycancel=1',
+    customer_email: String(r[COL.EMAIL - 1]),
+    client_reference_id: id,
+    'metadata[booking_id]': id,
+    'metadata[kind]': 'tip',
+    'payment_intent_data[metadata][booking_id]': id,
+    'payment_intent_data[metadata][kind]': 'tip',
+    'payment_intent_data[description]': `Tip for booking #${id} – ${r[COL.EVNAME - 1]} on ${fmtDate_(r[COL.DATE - 1])}`,
+    'line_items[0][quantity]': '1',
+    'line_items[0][price_data][currency]': 'usd',
+    'line_items[0][price_data][unit_amount]': String(Math.round(amt * 100)),
+    'line_items[0][price_data][product_data][name]': `${CONFIG.BUSINESS} – tip for your attendants`,
+    'line_items[0][price_data][product_data][description]': `${r[COL.EVNAME - 1]}, ${fmtDate_(r[COL.DATE - 1])}. Thank you!`
+  });
+  return { ok: true, url: s.url };
+}
+
 // Records a completed Checkout session once. Returns true if it was new.
 function applySession_(s) {
   const id = s.metadata && s.metadata.booking_id;
   if (!id || s.payment_status !== 'paid') return false;
   const amt = Math.round(s.amount_total) / 100;
-  const note = 'Stripe' + (s.livemode ? '' : ' (TEST MODE)') + (s.payment_intent ? ' ' + s.payment_intent : '');
+  const isTip = s.metadata.kind === 'tip';
+  const note = (isTip ? 'Tip · ' : '') + 'Stripe' + (s.livemode ? '' : ' (TEST MODE)') + (s.payment_intent ? ' ' + s.payment_intent : '');
   if (!recordPayment_(id, amt, s.livemode ? 'Stripe' : 'Stripe (test)', '', note, s.id)) return false;
+  if (isTip) { addTip_(id, amt); tipEmails_(id, amt, s.livemode); return true; }
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
   const bal = num_(r[COL.TOTAL - 1]) - num_(r[COL.PAID - 1]);
   const full = bal <= 0.005;
@@ -1966,6 +2030,21 @@ function applySession_(s) {
   return true;
 }
 
+// Thank-you to the client and a heads-up to the owner when a tip comes in online.
+function tipEmails_(id, amt, live) {
+  const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `Thank you for the tip, ${r[COL.FN - 1]}! (Booking #${id})`,
+    preheader: `Your ${money_(amt)} tip goes to the attendants who ran your booth.`,
+    htmlBody: eHead_('Tip received', `Thank you, ${esc_(r[COL.FN - 1])}!`, `Your ${money_(amt)} tip for <b style="color:${EM.ink}">${esc_(r[COL.EVNAME - 1])}</b> goes to the attendants who ran your booth. It means a lot to them.`) +
+      eAmount_('Tip', amt, 'Paid by card') + eSmall_('Your updated invoice is attached.') + portalLink_(r, 'View your booking') + `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`,
+    attachments: invoiceAttach_(r) });
+  sendMail_({ to: CONFIG.NOTIFY, subject: `${live ? '' : '(TEST) '}Tip: ${money_(amt)} from ${r[COL.FN - 1]} ${r[COL.LN - 1]}, ${r[COL.EVNAME - 1]} (Booking #${id})`,
+    preheader: `${r[COL.FN - 1]} ${r[COL.LN - 1]} left a ${money_(amt)} tip online`,
+    htmlBody: eHead_(`Tip received${live ? '' : ' &nbsp;' + eTag_('Test mode', true)}`, `${esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])} left a ${money_(amt)} tip`) +
+      eEventFacts_(r, [['Tips on this booking', money_(num_(r[COL.TIP - 1]))], ['Staff', esc_(String(r[COL.STAFF - 1] || 'Not assigned'))]]) +
+      emailButton_(BRAND.dashboard, 'Open the dashboard') });
+}
+
 // b: { id, ln, session } — called by the portal when Stripe sends the client back.
 function confirmPayment_(b, f) {
   if (limited_('confirm:' + f.r[0], 20, 3600)) return tooMany_();
@@ -1974,7 +2053,7 @@ function confirmPayment_(b, f) {
   if (s.payment_status !== 'paid') return { ok: false, error: 'Payment not completed.' };
   const isNew = applySession_(s);
   const r = sheet_('Bookings').getRange(f.index, 1, 1, NCOL).getValues()[0];
-  return { ok: true, recorded: isNew, amount: s.amount_total / 100, booking: bookingView_(r) };
+  return { ok: true, recorded: isNew, amount: s.amount_total / 100, tip: !!(s.metadata && s.metadata.kind === 'tip'), booking: bookingView_(r) };
 }
 
 // Catches payments whose clients never came back to the portal.
@@ -2050,6 +2129,9 @@ function reviewEmail_(r) {
     eP_('If you have a minute, we would love to hear about your experience. A Google review helps other hosts and planners find us, and honest feedback of any kind helps us get better.') +
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
     eSmall_(`Your code works whether or not you leave a review. If anything wasn't right, reply to this email and we'll make it right.`) +
+    (num_(r[COL.TIP - 1]) > 0 ? '' : eSub_('Thank your attendants') +
+      eP_('If our team made your night, you can leave them an optional tip from your booking page. 100% goes to the attendants who ran your booth.') +
+      emailButton_(esc_(portalUrl_(r[0], keyOf_(r)) + '&tip=1'), 'Leave a tip')) +
     `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`;
 }
 function reviewFollowUpEmail_(r) {
