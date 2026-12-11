@@ -609,8 +609,10 @@ function notifyOwner_(id, b, p, milesNote, milesChecked) {
   });
 }
 
-function confirmClient_(id, b, p, r) {
-  sendMail_({
+function confirmClient_(id, b, p, r) { sendMail_(welcomeMailFrom_(id, b, p, r)); }
+// The "booking request received" email. b: the client's details, p: { items, total }.
+function welcomeMailFrom_(id, b, p, r, noFiles) {
+  return {
     to: b.email,
     replyTo: CONFIG.REPLY_TO,
     subject: `${b.fn}, we can't wait to be part of ${monthDay_(b.date)}! (Booking #${id})`,
@@ -624,8 +626,13 @@ function confirmClient_(id, b, p, r) {
       eSub_('What happens next') + eSteps_(r) +
       eSmall_(`Keep this email: the button above opens your booking and invoice any time. You can also look it up on our website with booking ID <b>${id}</b> and your last name.`) +
       eSign_(),
-    attachments: invoiceAttach_(r, [])
-  });
+    attachments: noFiles ? [] : invoiceAttach_(r, [])
+  };
+}
+// The same email built from the booking row (Dashboard: New booking).
+function welcomeMail_(r, noFiles) {
+  const g = c => r[c - 1];
+  return welcomeMailFrom_(r[0], { email: g(COL.EMAIL), fn: g(COL.FN), date: fmtDate_(g(COL.DATE)), evName: g(COL.EVNAME) }, bookingView_(r), r, noFiles);
 }
 
 function fmtStamp_(v) { return v instanceof Date ? Utilities.formatDate(v, CONFIG.TZ, 'MM/dd/yyyy h:mm a z') : String(v); }
@@ -912,13 +919,14 @@ function getInvoice_(b, f) {
 
 // Dashboard: add a booking taken by phone or email. f: the same fields as the booking page
 // (eventType, evName, date, start, end, arrive, depart, vName, vAddr, vZip, fn, ln, email, phone, street, zip,
-//  pkg, print, times, coupon, ref). opts: { status: 'Unconfirmed'|'Confirmed', notify, force, miles }
+//  pkg, print, times, coupon, ref). opts: { status: 'Unconfirmed'|'Confirmed', notify, force, miles, preview }
+//  preview: don't email here; d.created.email names the email for the Dashboard popup to send or schedule.
 function adminCreateBooking(f, opts) {
   guard_(); f = Object.assign({}, f || {}); opts = opts || {};
   return withLock_(() => {
-    const r = createBooking_(f, { status: opts.status, notify: !!opts.notify, force: !!opts.force, miles: opts.miles });
+    const r = createBooking_(f, { status: opts.status, notify: !!opts.notify && !opts.preview, force: !!opts.force, miles: opts.miles });
     if (!r.ok) throw new Error(r.error === 'DATE_TAKEN' ? 'DATE_TAKEN' : (r.message || r.error));
-    const d = adminData(); d.created = { id: r.booking.id, sentTo: opts.notify ? f.email : '' };
+    const d = adminData(); d.created = { id: r.booking.id, sentTo: opts.notify && !opts.preview ? f.email : '', email: opts.notify && opts.preview ? 'welcome' : '' };
     return d;
   });
 }
@@ -1092,7 +1100,7 @@ function adminData() {
     .map(r => ({ date: fmtDate_(r[0]), reason: String(r[1] || '') }));
   const promos = promos_().map(p => { const o = Object.assign({}, p); delete o.row; o.problem = promoProblem_(p); return o; });
   const scheduled = scheduled_().filter(m => m.status === 'Scheduled' || m.status === 'Failed' || m.status === 'Skipped')
-    .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note }));
+    .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note, kind: m.kind }));
   const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
   return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: CONFIG.STAFF.map(s => s.name),
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
@@ -1180,7 +1188,8 @@ function realDate_(v) {
 
 // f: { date, type, evName, start, end, arrive, depart, vName, vAddr, vZip, miles, fn, ln, email, phone, street, zip,
 //      pkg, print, times: ['t30', ...] }   (pkg/print/times use the CONFIG keys)
-// opts: { notify: email the client the updated booking and invoice, force: save even if the date is booked or blocked,
+// opts: { notify: email the client the updated booking and invoice, preview: don't email here, d.edit.email names it for the popup,
+//         force: save even if the date is booked or blocked,
 //         resign: the contract was signed and the edit changes it, so clear the signature and ask the client to sign again }
 function adminEditBooking(id, f, opts) {
   guard_(); f = f || {}; opts = opts || {};
@@ -1273,31 +1282,35 @@ function adminEditBooking(id, f, opts) {
     return { changed, oldTotal, newTotal, row, milesNote, resign };
   });
 
-  let sentTo = '';
-  if (res.changed.length && (opts.notify || res.resign)) {
+  let sentTo = '', email = '';
+  if (opts.preview) {   // the Dashboard shows the email in a popup first and sends or schedules it from there
+    if (res.changed.length && (opts.notify || res.resign)) email = res.resign ? 'resign' : 'updated';
+  } else if (res.changed.length && (opts.notify || res.resign)) {
     const r = sheet_('Bookings').getRange(res.row, 1, 1, NCOL).getValues()[0];
     sentTo = String(r[COL.EMAIL - 1]);
     notifyEdited_(r, res);
   }
   const d = adminData();
-  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo, milesNote: res.milesNote, resign: !!res.resign };
+  d.edit = { changed: res.changed, oldTotal: res.oldTotal, newTotal: res.newTotal, sentTo, email, milesNote: res.milesNote, resign: !!res.resign };
   return d;
 }
 
 // Tells the client their booking was updated, with the new details and invoice attached.
-function notifyEdited_(r, res) {
+function notifyEdited_(r, res) { sendMail_(editedMail_(r, !!res.resign, res.newTotal !== res.oldTotal)); }
+// resign: ask them to sign the updated contract. showPaid: add what they've paid and what's left.
+function editedMail_(r, resign, showPaid, noFiles) {
   const v = bookingView_(r), bal = v.total - v.paid;
-  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
-    subject: res.resign ? `Please sign your updated contract for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})` : `We updated your Booking for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
-    htmlBody: eHead_(res.resign ? 'Action needed' : 'Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
+  return { to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
+    subject: resign ? `Please sign your updated contract for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})` : `We updated your Booking for ${monthDay_(r[COL.DATE - 1])} (Booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
+    htmlBody: eHead_(resign ? 'Action needed' : 'Booking updated', `Hi ${esc_(r[COL.FN - 1])}, we've updated your booking.`,
         'Here are your booking details as they stand now. Your updated invoice is attached as a PDF.' +
-        (res.resign ? ' Because the details changed, please sign the updated contract.' : '')) +
+        (resign ? ' Because the details changed, please sign the updated contract.' : '')) +
       eEventFacts_(r, [['Client', esc_(r[COL.FN - 1] + ' ' + r[COL.LN - 1])]]) +
       itemsTable_(v) +
-      (res.newTotal !== res.oldTotal ? eP_(v.paid > 0 ? `You've paid ${money_(v.paid)} so far. ` + (bal > 0.005 ? `Balance due: <b>${money_(bal)}</b>.` : 'Nothing more is due.') : '') : '') +
-      portalLink_(r, res.resign ? 'Sign the updated contract' : 'View your booking') +
+      (showPaid ? eP_(v.paid > 0 ? `You've paid ${money_(v.paid)} so far. ` + (bal > 0.005 ? `Balance due: <b>${money_(bal)}</b>.` : 'Nothing more is due.') : '') : '') +
+      portalLink_(r, resign ? 'Sign the updated contract' : 'View your booking') +
       eSmall_("If anything looks wrong, just reply to this email.") + eSign_(),
-    attachments: invoiceAttach_(r) });
+    attachments: noFiles ? [] : invoiceAttach_(r) };
 }
 // Tells each newly assigned staff member (who has an email in CONFIG.STAFF) about the event.
 function notifyStaff_(r, staffList) {
@@ -1471,17 +1484,20 @@ function replyEmail_(r, text) {
       eSmall_('You can reply to this email, or send a message from your booking.') + portalLink_(r, 'Open your booking') });
 }
 
-/* ---------------- Scheduled replies ----------------
-   A reply written in the Dashboard can be sent later. It waits on the "Scheduled Messages" tab and the
+/* ---------------- Scheduled replies and emails ----------------
+   A reply written in the Dashboard, or one of the "Email the client" emails, can be sent later. Emails have
+   their kind in the Email column and are built on the day they send, so the balance and progress are current. It waits on the "Scheduled Messages" tab and the
    message timer (messageTick, every 5 minutes) sends it through sendReply_, so it looks exactly like a
    reply sent by hand. Status: Scheduled, Sent, Cancelled, Failed, or Skipped (the booking was cancelled). */
-const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note'];
+const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note', 'Email'];
 function schedSheet_() {
   const ss = SpreadsheetApp.getActive();
   let sh = ss.getSheetByName('Scheduled Messages');
   if (!sh) {
     sh = ss.insertSheet('Scheduled Messages'); sh.appendRow(SCHED_HEAD); sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, SCHED_HEAD.length).setFontWeight('bold');
+  } else if (sh.getRange(1, SCHED_HEAD.length).getValue() !== SCHED_HEAD[SCHED_HEAD.length - 1]) {
+    sh.getRange(1, SCHED_HEAD.length).setValue(SCHED_HEAD[SCHED_HEAD.length - 1]).setFontWeight('bold');   // sheets made before scheduled emails
   }
   return sh;
 }
@@ -1489,16 +1505,14 @@ function scheduled_() {
   const sh = schedSheet_(), n = sh.getLastRow();
   return n < 2 ? [] : sh.getRange(2, 1, n - 1, SCHED_HEAD.length).getValues().map((r, i) => ({
     row: i + 2, id: Number(r[0]), at: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])) || 0,
-    text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || '') })).filter(m => m.id);
+    text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || ''), kind: String(r[7] || '') })).filter(m => m.id);
 }
 
 // at: when to send, in milliseconds since 1970 (the browser turns the picked date and time into this).
 function adminScheduleReply(id, text, at) {
   guard_();
   text = clip_(text, 2000); if (!text) throw new Error('Message is empty');
-  const t = Math.round(Number(at));
-  if (!(t > Date.now() + 60 * 1000)) throw new Error('Choose a time at least a minute from now');
-  if (t > Date.now() + 366 * 86400000) throw new Error('Choose a time within the next year');
+  const t = checkWhen_(at);
   return withLock_(() => {
     rowById_(id);   // the booking must exist
     if (scheduled_().filter(m => m.status === 'Scheduled').length >= 200) throw new Error('Too many messages are waiting to be sent');
@@ -1507,6 +1521,44 @@ function adminScheduleReply(id, text, at) {
     sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
     sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), text, 'Scheduled', new Date(), '', '']]);
     ensureTick_(true);
+    return adminData();
+  });
+}
+
+function checkWhen_(at) {
+  const t = Math.round(Number(at));
+  if (!(t > Date.now() + 60 * 1000)) throw new Error('Choose a time at least a minute from now');
+  if (t > Date.now() + 366 * 86400000) throw new Error('Choose a time within the next year');
+  return t;
+}
+
+// Schedules one of the "Email the client" emails. The Message column holds a readable name for the sheet.
+function adminScheduleEmail(id, kind, at) {
+  guard_();
+  if (!RESEND_LABEL[kind]) throw new Error('Unknown email type');
+  const t = checkWhen_(at);
+  noTemplate_(bookingRow_(id), kind);
+  return withLock_(() => {
+    rowById_(id);
+    if (scheduled_().filter(m => m.status === 'Scheduled').length >= 200) throw new Error('Too many messages are waiting to be sent');
+    const sh = schedSheet_(), row = sh.getLastRow() + 1;
+    sh.getRange(row, 3).setNumberFormat('@');
+    sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
+    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), `"${RESEND_LABEL[kind]}" email`, 'Scheduled', new Date(), '', '', kind]]);
+    ensureTick_(true);
+    return adminData();
+  });
+}
+
+// Moves a scheduled reply or email to a new time.
+function adminReschedule(id, row, at) {
+  guard_();
+  const t = checkWhen_(at);
+  return withLock_(() => {
+    const m = scheduled_().find(x => x.row === Number(row) && x.id === Number(id));
+    if (!m) throw new Error('That scheduled message was not found');
+    if (m.status !== 'Scheduled') throw new Error('That message was already ' + m.status.toLowerCase());
+    schedSheet_().getRange(m.row, 2).setValue(new Date(t));
     return adminData();
   });
 }
@@ -1525,11 +1577,19 @@ function adminCancelScheduled(id, row) {
 // Sends the scheduled replies that are due. Called by messageTick, which holds the lock.
 function sendDueScheduled_() {
   const due = scheduled_().filter(m => m.status === 'Scheduled' && m.at <= Date.now()); if (!due.length) return;
-  const sh = schedSheet_(), status = {}; rows_().forEach(r => { status[Number(r[0])] = String(r[COL.STATUS - 1]); });
+  const sh = schedSheet_(), rows = {}; rows_().forEach(r => { rows[Number(r[0])] = r; });
   due.forEach(m => {
-    if (status[m.id] === undefined) { sh.getRange(m.row, 4, 1, 4).setValues([['Failed', '', '', 'Booking not found']]); return; }
-    if (status[m.id] === 'Cancelled') { sh.getRange(m.row, 4).setValue('Skipped'); sh.getRange(m.row, 7).setValue('Booking was cancelled'); return; }
-    try { sendReply_(m.id, m.text, 'Scheduled'); sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date()); }
+    const r = rows[m.id];
+    if (r === undefined) { sh.getRange(m.row, 4, 1, 4).setValues([['Failed', '', '', 'Booking not found']]); return; }
+    const skip = m.kind ? resendSkip_(r, m.kind) : (String(r[COL.STATUS - 1]) === 'Cancelled' ? 'Booking was cancelled' : '');
+    if (skip) { sh.getRange(m.row, 4).setValue('Skipped'); sh.getRange(m.row, 7).setValue(skip); return; }
+    try {
+      if (m.kind) {   // built now, from the booking as it is today
+        sendMail_(resendMail_(r, m.kind));
+        logMessage_(m.id, 'Magic Mirror', `Sent the "${RESEND_LABEL[m.kind]}" email (scheduled)`, 'Email button', m.kind);
+      } else sendReply_(m.id, m.text, 'Scheduled');
+      sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date());
+    }
     catch (e) { Logger.log('Scheduled reply: ' + e); sh.getRange(m.row, 4).setValue('Failed'); sh.getRange(m.row, 7).setValue(clip_(e.message || e, 300)); }
   });
 }
@@ -1680,10 +1740,17 @@ function portalLink_(r, label) {
   return emailButton_(esc_(portalUrl_(r[0], keyOf_(r))), label || 'Open your booking');
 }
 
+// The six "Email the client" buttons in the Dashboard.
 // kind: 'portal' | 'contract' | 'template' | 'details' | 'invoice' | 'payment'
-function adminResend(id, kind) {
-  guard_();
-  const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+const RESEND_LABEL = { portal: 'Booking link', contract: 'Sign contract', template: 'Choose template', details: 'Confirm details',
+  invoice: 'Invoice', payment: 'Payment reminder',
+  // sent from the New booking and Edit booking forms
+  welcome: 'Booking confirmation', updated: 'Booking updated', resign: 'Sign updated contract' };
+
+// Builds one of those emails from the booking row as it is right now. noFiles: skip the invoice PDF (for previews).
+function resendMail_(r, kind, noFiles) {
+  if (kind === 'welcome') return Object.assign(welcomeMail_(r, noFiles), { hasFile: true });
+  if (kind === 'updated' || kind === 'resign') return Object.assign(editedMail_(r, kind === 'resign', true, noFiles), { hasFile: true });
   const bal = num_(r[COL.TOTAL - 1]) - num_(r[COL.PAID - 1]);
   const fn = esc_(r[COL.FN - 1]), day = monthDay_(r[COL.DATE - 1]);
   // [subject, label, headline, body, button]
@@ -1696,15 +1763,48 @@ function adminResend(id, kind) {
     payment:  [`Reminder: ${money_(bal)} balance due before ${day}`, 'Payment reminder', `Hi ${fn}, a quick reminder.`, eAmount_('Remaining balance', bal, 'Due 14 days before your event'), 'Pay your balance']
   }[kind];
   if (!ask) throw new Error('Unknown email type');
-  sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
+  const files = kind === 'invoice' || kind === 'payment';
+  return { to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS, hasFile: files,
     subject: `${ask[0]} (Booking #${r[0]})`, preheader: `${r[COL.EVNAME - 1]} · ${longDate_(r[COL.DATE - 1])}`,
     htmlBody: eHead_(ask[1], ask[2]) + (kind === 'payment' ? ask[3] : eP_(ask[3])) + portalLink_(r, ask[4]) + eEventFacts_(r) +
       (kind === 'payment' ? eSmall_('Questions about your balance? Just reply to this email.') : eSub_('Your progress') + eSteps_(r)) + eSign_(),
-    attachments: kind === 'invoice' || kind === 'payment' ? invoiceAttach_(r) : [] });
-  const label = { portal: 'Booking link', contract: 'Sign contract', template: 'Choose template', details: 'Confirm details',
-    invoice: 'Invoice', payment: 'Payment reminder' }[kind];
+    attachments: files && !noFiles ? invoiceAttach_(r) : [] };
+}
+
+// Why a scheduled email is no longer needed, or '' if it should still go out. Checked on the day it sends.
+function resendSkip_(r, kind) {
+  const st = String(r[COL.STATUS - 1]);
+  if (st === 'Cancelled') return 'Booking was cancelled';
+  const bal = num_(r[COL.TOTAL - 1]) - num_(r[COL.PAID - 1]);
+  if ((kind === 'contract' || kind === 'resign') && r[COL.SIGNED_AT - 1]) return 'Contract already signed';
+  if (kind === 'template' && !usesTemplate_(r)) return 'Booking is not using a template print';
+  if (kind === 'template' && r[COL.TEMPLATE - 1]) return 'Print design already chosen';
+  if (kind === 'details' && r[COL.DETAILS_AT - 1]) return 'Details already confirmed';
+  if (kind === 'payment' && bal <= 0.005) return 'Already paid in full';
+  return '';
+}
+
+// The Choose template email only applies when the client picked the Template Design Print-out when booking.
+function usesTemplate_(r) { return String(r[COL.PRINT - 1]) === CONFIG.PRINTS.tpl[0]; }
+function noTemplate_(r, kind) { if (kind === 'template' && !usesTemplate_(r)) throw new Error('This booking did not choose the Template Design Print-out'); }
+
+function bookingRow_(id) { return sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0]; }
+
+// What the popup shows before anything is sent: the exact email, with the logo inline.
+function adminEmailPreview(id, kind) {
+  guard_();
+  const r = bookingRow_(id), m = resendMail_(r, kind, true);
+  const html = emailHtml_(m.htmlBody, m.preheader).replace('cid:mmrslogo', 'data:image/png;base64,' + LOGO_PNG_B64);
+  return { to: m.to, name: [r[COL.FN - 1], r[COL.LN - 1]].filter(String).join(' '), subject: m.subject, html,
+    attach: m.hasFile ? `Invoice-${r[0]}.pdf` : '', skip: resendSkip_(r, kind) };
+}
+
+function adminResend(id, kind) {
+  guard_();
+  const r = bookingRow_(id); noTemplate_(r, kind);
+  sendMail_(resendMail_(r, kind));
   return withLock_(() => {
-    logMessage_(id, 'Magic Mirror', `Sent the "${label}" email`, 'Email button', kind);
+    logMessage_(id, 'Magic Mirror', `Sent the "${RESEND_LABEL[kind]}" email`, 'Email button', kind);
     return { ok: true, sentTo: r[COL.EMAIL - 1], data: adminData() };
   });
 }
@@ -1737,7 +1837,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {

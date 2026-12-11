@@ -368,7 +368,8 @@ function openBooking(id,keep,focus){
   const b=byId(id); if(!b) return; if(!keep){ opener=document.activeElement; } cur=id; if(!keep) saveState();
   menu(false); document.querySelector("header").inert=true; document.querySelector("main").inert=true;
   const scroll=keep&&$("dscroll")?$("dscroll").scrollTop:0;
-  const sched=(D.scheduled||[]).filter(m=>m.id===id).sort((a,c)=>a.at-c.at);
+  const sched=(D.scheduled||[]).filter(m=>m.id===id&&!m.kind).sort((a,c)=>a.at-c.at);
+  const recent=Date.now()-14*864e5, emSched=(D.scheduled||[]).filter(m=>m.id===id&&m.kind&&(m.status==="Scheduled"||m.at>recent)).sort((a,c)=>a.at-c.at);
   const pays=D.payments.filter(p=>p.id===id), thread=D.messages.filter(m=>m.id===id).sort((a,c)=>a.ts-c.ts);
   const staff=b.staff.split(",").map(s=>s.trim()).filter(Boolean);
   const [y,m,d]=[D.today.slice(6),D.today.slice(0,2),D.today.slice(3,5)];
@@ -415,10 +416,13 @@ function openBooking(id,keep,focus){
     <div class="sec"><h3>Email the client</h3><div class="btns">
       <button type="button" class="btn ghost" data-send="portal">Booking link</button>
       <button type="button" class="btn ghost" data-send="contract">Sign contract</button>
-      <button type="button" class="btn ghost" data-send="template">Choose template</button>
+      <button type="button" class="btn ghost" data-send="template"${b.print==="Template Design Print-out"?"":` disabled title="Only for bookings with the Template Design Print-out"`}>Choose template</button>
       <button type="button" class="btn ghost" data-send="details">Confirm details</button>
       <button type="button" class="btn ghost" data-send="invoice">Invoice</button>
-      <button type="button" class="btn ghost" data-send="payment">Payment reminder</button></div></div>
+      <button type="button" class="btn ghost" data-send="payment">Payment reminder</button></div>
+      <p class="hint" style="margin:10px 0 0;color:var(--muted);font-size:13px">Each button shows you the email first. Then send it now or schedule it.${b.print==="Template Design Print-out"?"":" Choose template is off because this booking has a "+esc(b.print||"different print option")+"."}</p>
+      ${emSched.length?`<div id="emSched"><h4>Scheduled emails</h4>${emSched.map(m=>`<div class="later-e ${m.status==="Scheduled"?"":"bad"}"><div><b>${esc(EM_LABEL[m.kind]||m.text)}</b><small>${m.status==="Scheduled"?"Sends "+esc(etTime(m.at)):esc(m.status)+" · "+esc(etTime(m.at))+(m.note?" · "+esc(m.note):"")}</small></div>
+        ${m.status==="Scheduled"?`<div class="acts"><button type="button" class="linkbtn" data-emresched="${m.row}">Preview or change time</button><button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button></div>`:""}</div>`).join("")}</div>`:""}</div>
     <div class="sec"><h3>Notes</h3>
       <div class="f"><label style="width:100%">Admin notes (only you)<textarea id="nAdmin" name="admin-notes">${esc(b.adminNotes)}</textarea></label>
       <label style="width:100%">Team notes (included in staff emails)<textarea id="nTeam" name="team-notes">${esc(b.teamNotes)}</textarea></label>
@@ -427,7 +431,7 @@ function openBooking(id,keep,focus){
       <div class="thread">${thread.map(x=>!isTalk(x)?`<div class="mnote">✉ ${esc(x.text)} · ${esc(x.at)}</div>`
         :`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}${x.via==="Email"?" · by email":x.via==="Scheduled"?" · scheduled":x.via==="Sheet"?" · from the sheet":""}</small>${esc(x.text)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
       ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}
-        ${m.status==="Scheduled"?`<button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button>`:""}</div>`).join("")}</div>`:""}
+        ${m.status==="Scheduled"?`<button type="button" class="linkbtn" data-resched="${m.row}">Change time</button><button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button>`:""}</div>`).join("")}</div>`:""}
       <div class="f"><label style="width:100%">Reply (emails ${esc(b.email)} and shows in their portal)<textarea id="rText" name="reply" maxlength="2000"></textarea></label>
       <button type="button" class="btn" id="rSend">Send reply</button>
       <span class="or">or</span>
@@ -486,13 +490,13 @@ function openBooking(id,keep,focus){
       if(!text){ toast("Write the message first"); $("rText").focus(); return; }
       if(!(at>Date.now()+60000)){ toast("Pick a time at least a minute from now"); $("rAt").focus(); return; }
       busy(e.target,async()=>{ setData(await run("adminScheduleReply",id,text,at)); toast("Scheduled for "+etTime(at)); }); };
+    document.querySelectorAll("[data-resched]").forEach(btn=>btn.onclick=()=>{ const m=sched.find(x=>x.row===Number(btn.dataset.resched)); if(m) openEmail(b,"",{row:m.row,at:m.at,reply:m.text}); });
+    document.querySelectorAll("[data-emresched]").forEach(btn=>btn.onclick=()=>{ const m=emSched.find(x=>x.row===Number(btn.dataset.emresched)); if(m) openEmail(b,m.kind,{row:m.row,at:m.at}); });
     document.querySelectorAll("[data-unsched]").forEach(btn=>btn.onclick=()=>{ if(!confirm("Cancel this scheduled message? It won't be sent.")) return;
       busy(btn,async()=>{ setData(await run("adminCancelScheduled",id,Number(btn.dataset.unsched))); toast("Scheduled message cancelled"); }); });
   }
   $("rSend").onclick=e=>{ if(!$("rText").value.trim()) return; busy(e.target,async()=>{ setData(await run("adminReply",id,$("rText").value)); toast("Reply sent"); }); };
-  document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>{
-    if(!confirm(`Email "${btn.textContent}" to ${b.email}?`)) return;
-    busy(btn,async()=>{ const r=await run("adminResend",id,btn.dataset.send); if(r.data) setData(r.data); toast("Sent to "+r.sentTo); }); });
+  document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>openEmail(b,btn.dataset.send));
 }
 /* ---------- edit a booking ---------- */
 const EVENT_TYPES=["Baby Shower","Corporate Event","Family Event","Graduation","Holiday & Theme Party","Other","Restaurant, Nightclub or Bar Event","University or Member Event","Wedding"];
@@ -545,8 +549,8 @@ function editForm(b,isNew){
         <label style="flex:1 1 120px">Tip for attendants<input type="number" id="eTip" value="${b.tip>0?b.tip:""}" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="0.00" style="width:100%"></label></div>
       <p class="etotal" id="eTotal" aria-live="polite"></p>
       <div class="f" style="align-items:center;gap:14px">
-        ${isNew?`<label class="echeck"><input type="checkbox" id="eNotify" checked> Email the client their booking confirmation, invoice and booking link</label>`
-          :`<label class="echeck"><input type="checkbox" id="eNotify"> Email ${esc(b.email)} the updated booking and invoice</label>
+        ${isNew?`<label class="echeck"><input type="checkbox" id="eNotify" checked> Email the client their booking confirmation, invoice and booking link (you'll see it first)</label>`
+          :`<label class="echeck"><input type="checkbox" id="eNotify"> Email ${esc(b.email)} the updated booking and invoice (you'll see it first)</label>
         ${b.signedAt?`<label class="echeck"><input type="checkbox" id="eResign"> Ask them to sign the updated contract (their signature on file is cleared; the old PDF is kept in admin notes)</label>`:""}`}
         <span style="flex:1"></span>
         <button type="button" class="btn ghost" id="eCancel">Cancel</button>
@@ -586,14 +590,15 @@ function wireEdit(b,busy){
     const bad=[...form.querySelectorAll("input,select")].find(x=>!x.checkValidity());
     if(bad){ $("eMsg").textContent=`Check “${(bad.closest("label")||{}).firstChild?.textContent?.trim()||"this field"}”.`; bad.focus(); return; }
     const f=editValues(), notify=$("eNotify").checked, resign=!!($("eResign")&&$("eResign").checked);
-    const save=async force=>{ try{ return await run("adminEditBooking",b.id,f,{notify,force,resign}); }
+    const save=async force=>{ try{ return await run("adminEditBooking",b.id,f,{notify,force,resign,preview:true}); }
       catch(err){ if(String(err.message)==="DATE_TAKEN"&&!force){
           if(confirm(`${f.date} is already booked or blocked. Save this booking on that date anyway?`)) return save(true);
           $("eMsg").textContent="Not saved: that date is already booked or blocked."; return null; }
         $("eMsg").textContent="Not saved: "+err.message; return null; } };
     busy($("eSave"),async()=>{ const d=await save(false); if(!d) return;
       const ed=d.edit||{}; setData(d);
-      toast(!ed.changed||!ed.changed.length?"No changes to save":`#${b.id} updated`+(ed.newTotal!==ed.oldTotal?` · total ${money(ed.newTotal)}`:"")+(ed.sentTo?` · emailed ${ed.sentTo}`:"")+(ed.resign?" · contract sent for signing":"")+(ed.milesNote?` · ${ed.milesNote}`:"")); }); };
+      toast(!ed.changed||!ed.changed.length?"No changes to save":`#${b.id} updated`+(ed.newTotal!==ed.oldTotal?` · total ${money(ed.newTotal)}`:"")+(ed.sentTo?` · emailed ${ed.sentTo}`:"")+(ed.resign?" · contract opened for signing":"")+(ed.milesNote?` · ${ed.milesNote}`:""));
+      if(ed.email&&byId(b.id)) openEmail(byId(b.id),ed.email,{after:true}); }); };
   show();
 }
 // New booking taken by phone or email: same form, empty, in the drawer
@@ -618,14 +623,14 @@ function openNewBooking(){
     if(bad){ $("eMsg").textContent=`Check “${(bad.closest("label")||{}).firstChild?.textContent?.trim()||"this field"}”.`; bad.focus(); return; }
     const v=editValues(), f={eventType:v.type,evName:v.evName,date:v.date,start:v.start,end:v.end,arrive:v.arrive,depart:v.depart,vName:v.vName,vAddr:v.vAddr,vZip:v.vZip,
       fn:v.fn,ln:v.ln,email:v.email,phone:v.phone,street:v.street,zip:v.zip,pkg:v.pkg,print:v.print,times:v.times,coupon:$("eCoupon").value.trim(),ref:$("eRef").value.trim(),tip:v.tip};
-    const opts={status:$("eStatus").value,notify:$("eNotify").checked,miles:v.miles};
+    const opts={status:$("eStatus").value,notify:$("eNotify").checked,miles:v.miles,preview:true};
     const save=async force=>{ try{ return await run("adminCreateBooking",f,{...opts,force}); }
       catch(err){ if(String(err.message)==="DATE_TAKEN"&&!force){
           if(confirm(`${f.date} is already booked or blocked. Add this booking on that date anyway?`)) return save(true);
           $("eMsg").textContent="Not saved: that date is already booked or blocked."; return null; }
         $("eMsg").textContent="Not saved: "+err.message; return null; } };
     const btn=$("eSave"); btn.disabled=true;
-    save(false).then(d=>{ btn.disabled=false; if(!d) return; const c=d.created||{}; setData(d); if(c.id){ openBooking(c.id); toast(`Booking #${c.id} added`+(c.sentTo?` · emailed ${c.sentTo}`:"")); } }); };
+    save(false).then(d=>{ btn.disabled=false; if(!d) return; const c=d.created||{}; setData(d); if(c.id){ openBooking(c.id); toast(`Booking #${c.id} added`+(c.sentTo?` · emailed ${c.sentTo}`:"")); if(c.email&&byId(c.id)) openEmail(byId(c.id),c.email,{after:true}); } }); };
 }
 // A time shown in the business time zone, e.g. "Thu, Dec 3, 9:00 AM ET"
 const etTime=ms=>new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(ms))+" ET";
@@ -671,4 +676,72 @@ $("evForm").onsubmit=async e=>{ e.preventDefault();
   window.open("https://github.com/lpowell98/magic-mirror-site/edit/main/content/events.txt","_blank","noopener");
   if(copied){ $("evDlg").close(); toast("Line copied. Paste it at the top of the list, then Commit changes."); }
   else $("evMsg").textContent="Copy the line above, paste it at the top of the list, then Commit changes.";
+};
+
+/* ---------- email preview popup ----------
+   Every "Email the client" button, and the email after New booking / Edit booking, opens this first:
+   the exact email, then Send now or Schedule for later. Also used to change the time of anything scheduled.
+   Scheduled emails are built on the day they send, so balances and progress are current then. */
+const EM_LABEL={portal:"Booking link",contract:"Sign contract",template:"Choose template",details:"Confirm details",invoice:"Invoice",payment:"Payment reminder",
+  welcome:"Booking confirmation",updated:"Booking updated",resign:"Sign updated contract"};
+const pad2=n=>String(n).padStart(2,"0");
+function etParts(ms){ const o={}; new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"})
+  .formatToParts(new Date(ms)).forEach(x=>o[x.type]=x.value); return {y:+o.year,m:+o.month,d:+o.day,h:+o.hour%24,mi:+o.minute}; }
+// A date and time on the Boston clock, as milliseconds.
+function etMs(y,m,d,h,mi){ const want=Date.UTC(y,m-1,d,h,mi); let t=want;
+  for(let i=0;i<2;i++){ const p=etParts(t); t+=want-Date.UTC(p.y,p.m-1,p.d,p.h,p.mi); } return t; }
+function emPicks(b){
+  const n=etParts(Date.now()), out=[], add=(label,ms)=>{ if(ms>Date.now()+60000) out.push([label,ms]); };
+  add("Tomorrow 9 AM",etMs(n.y,n.m,n.d+1,9,0));
+  const dow=new Date(Date.UTC(n.y,n.m-1,n.d)).getUTCDay(); add("Monday 9 AM",etMs(n.y,n.m,n.d+((8-dow)%7||7),9,0));
+  const k=key(b.date); if(k){ const y=Math.floor(k/10000),m=Math.floor(k/100)%100,d=k%100;
+    add("2 weeks before the event",etMs(y,m,d-14,9,0)); add("1 week before the event",etMs(y,m,d-7,9,0)); }
+  return out;
+}
+let EMC=null;
+function emSetWhen(ms){ const p=etParts(ms); $("emD").value=`${p.y}-${pad2(p.m)}-${pad2(p.d)}`; $("emT").value=`${pad2(p.h)}:${pad2(p.mi)}`; }
+function emMode(){ const later=!!(EMC&&EMC.o.row)||document.querySelector('input[name="emWhen"]:checked').value==="later";
+  $("emWhen").classList.toggle("hidden",!later);
+  $("emOk").textContent=EMC&&EMC.o.row?"Save new time":later?"Schedule email":"Send now";
+  $("emNote").textContent=EMC&&EMC.o.reply?"The reply goes out within 5 minutes of the time you pick.":later?"Built on the day it sends, so the balance and progress are current then. Skipped if it's no longer needed.":"Sends from inquiries@magicmirrorrentalservices.com."; }
+async function openEmail(b,kind,o){
+  o=o||{}; EMC={b,kind,o}; const dlg=$("emDlg"), reply=o.reply!=null;
+  $("emKicker").textContent=o.row?"Change the send time":o.after?"Saved. Now the email":"Preview";
+  $("emTitle").textContent=reply?"Scheduled reply":`${EM_LABEL[kind]||"Client"} email`;
+  ["emMeta","emFrame"].forEach(x=>$(x).classList.toggle("hidden",reply)); $("emReply").classList.toggle("hidden",!reply); $("emReply").textContent=reply?o.reply:"";
+  $("emTo").textContent=`${b.fn} ${b.ln} <${b.email}>`; $("emSub").textContent="…"; $("emAttL").classList.add("hidden"); $("emAtt").classList.add("hidden"); $("emSkip").classList.add("hidden");
+  $("emIfr").srcdoc=""; $("emLoad").textContent="Loading the email…"; $("emLoad").classList.remove("hidden");
+  $("emOpts").classList.toggle("hidden",!!o.row); document.querySelector('input[name="emWhen"][value="now"]').checked=true;
+  const picks=emPicks(b); $("emChips").innerHTML=picks.map((c,i)=>`<button type="button" class="chip" data-pick="${i}">${esc(c[0])}</button>`).join("");
+  $("emChips").querySelectorAll("[data-pick]").forEach(c=>c.onclick=()=>{ $("emChips").querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); c.classList.add("on"); emSetWhen(picks[+c.dataset.pick][1]); });
+  if(o.at) emSetWhen(o.at); else if(picks.length){ emSetWhen(picks[0][1]); $("emChips").firstChild.classList.add("on"); }
+  const today=etParts(Date.now()); $("emD").min=`${today.y}-${pad2(today.m)}-${pad2(today.d)}`;
+  $("emCancel").textContent=o.after?"Don't send":"Cancel"; $("emOk").disabled=false; emMode();
+  if(!dlg.open) dlg.showModal(); $("emX").focus();
+  if(reply) return;
+  try{ const p=await run("adminEmailPreview",b.id,kind); if(!EMC||EMC.kind!==kind||EMC.b.id!==b.id||!dlg.open) return;
+    $("emTo").textContent=`${p.name} <${p.to}>`; $("emSub").textContent=p.subject;
+    if(p.attach){ $("emAtt").innerHTML=`<span class="att">${esc(p.attach)}</span>`; $("emAttL").classList.remove("hidden"); $("emAtt").classList.remove("hidden"); }
+    if(p.skip&&!o.after){ $("emSkip").textContent=`Heads up: ${p.skip.toLowerCase()}. Send now still sends it, but a scheduled send would be skipped.`; $("emSkip").classList.remove("hidden"); }
+    $("emIfr").srcdoc='<!doctype html><meta charset="utf-8"><base target="_blank"><body style="margin:0">'+p.html; $("emLoad").classList.add("hidden"); }
+  catch(e){ $("emLoad").textContent="Couldn't load the preview: "+(e.message||e); }
+}
+document.querySelectorAll('input[name="emWhen"]').forEach(r=>r.onchange=emMode);
+$("emX").onclick=$("emCancel").onclick=()=>$("emDlg").close();
+$("emDlg").addEventListener("close",()=>{ EMC=null; $("emIfr").srcdoc=""; });
+$("emOk").onclick=async()=>{
+  if(!EMC) return; const {b,kind,o}=EMC, btn=$("emOk");
+  const later=!!o.row||document.querySelector('input[name="emWhen"]:checked').value==="later";
+  let at=0;
+  if(later){ const [y,m,d]=($("emD").value||"").split("-").map(Number), [h,mi]=($("emT").value||"").split(":").map(Number);
+    at=y&&h!=null&&!isNaN(mi)?etMs(y,m,d,h,mi):0;
+    if(!(at>Date.now()+60000)){ toast("Pick a time at least a minute from now"); $("emD").focus(); return; } }
+  btn.disabled=true;
+  try{
+    if(o.row){ setData(await run("adminReschedule",b.id,o.row,at)); toast("Now sends "+etTime(at)); }
+    else if(later){ setData(await run("adminScheduleEmail",b.id,kind,at)); toast(`${EM_LABEL[kind]} email scheduled for ${etTime(at)}`); }
+    else { const r=await run("adminResend",b.id,kind); if(r.data) setData(r.data); toast("Sent to "+r.sentTo); }
+    $("emDlg").close();
+  }catch(e){ fail(e); }
+  btn.disabled=false;
 };

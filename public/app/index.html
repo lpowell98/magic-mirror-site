@@ -206,6 +206,40 @@ details.edit summary span{font-size:13px;color:var(--muted)}details.edit[open] s
 .login{max-width:440px;margin:8vh auto 0;border-top:3px solid var(--accent)}.login h1{margin-top:0}.lmsg{color:var(--accent);min-height:1.5em;margin:12px 0 0}
 dialog{background:var(--surface);color:var(--ink);border:0;border-top:3px solid var(--accent);padding:24px;max-width:420px;width:92vw}dialog::backdrop{background:rgba(0,0,0,.6)}
 #loading{padding:60px;text-align:center;color:var(--muted)}
+/* email preview popup (Email the client buttons) */
+#emDlg{max-width:760px;width:min(760px,96vw);height:min(980px,calc(100vh - 32px));padding:0;flex-direction:column}
+#emDlg[open]{display:flex}
+#emDlg .eh{padding:18px 22px 12px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+#emDlg .eh small{color:var(--accent);font-weight:700;font-size:13px}#emDlg .eh h2{margin:2px 0 0;font-size:22px;line-height:1.2}
+#emDlg .ex{background:var(--surface2);border:0;color:var(--ink);width:44px;height:44px;cursor:pointer;font-size:22px;flex:none}
+#emDlg .emeta{margin:0 22px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:14px;padding:10px 14px;background:var(--bg)}
+#emDlg .emeta dt{color:var(--muted)}#emDlg .emeta dd{margin:0;overflow-wrap:anywhere}
+#emDlg .att{display:inline-block;background:var(--purple-deep);padding:1px 8px;font-size:13px;font-weight:600}
+#emDlg .eskip{margin:10px 22px 0;padding:8px 12px;border:1px dashed var(--accent);font-size:14px;color:var(--accent)}
+#emDlg .eframe{margin:12px 22px 0;flex:1 1 auto;min-height:220px;background:#eeece9;position:relative}
+#emDlg .eframe iframe{border:0;position:absolute;inset:0;width:100%;height:100%}
+#emDlg .eframe p{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;color:#5c5262}
+#emDlg .ereply{margin:12px 22px 0;padding:12px 14px;background:var(--bg);white-space:pre-wrap;max-height:40vh;overflow:auto}
+#emDlg .ef{padding:14px 22px 18px;border-top:1px solid var(--line);margin-top:14px}
+#emDlg .eopts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#emDlg .eopt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--surface2);cursor:pointer;border:2px solid transparent}
+#emDlg .eopt:has(input:checked){border-color:var(--accent);background:var(--purple-deep)}
+#emDlg .eopt input{accent-color:var(--accent);width:18px;height:18px;margin-top:3px}
+#emDlg .eopt b{display:block}#emDlg .eopt span{font-size:13px;color:var(--muted)}
+#emDlg .ewhen{margin-top:12px}
+#emDlg .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#emDlg .chip{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:8px 12px;cursor:pointer;font-size:14px;min-height:40px}
+#emDlg .chip.on{border-color:var(--accent);color:var(--accent)}
+#emDlg .edt{display:flex;gap:10px;flex-wrap:wrap}#emDlg .edt label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:4px}
+#emDlg .ego{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;align-items:center}
+#emDlg .ego p{margin:0 auto 0 0;font-size:13px;color:var(--muted);flex:1 1 220px}
+.later-e{border:1px dashed var(--accent);padding:10px 14px;display:flex;gap:4px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:8px}
+.later-e.bad{border-color:#ff8a80}.later-e b{display:block}.later-e small{color:var(--muted);font-size:13px}
+.later-e .acts{display:flex;gap:14px}.later-e .linkbtn{background:none;border:0;padding:8px 0;color:var(--accent);font-weight:600;text-decoration:underline;cursor:pointer}
+#emSched h4{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:14px 0 0}
+@media(max-width:600px){#emDlg{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;overflow-y:auto}#emDlg .eframe{flex:none;height:52vh}#emDlg .eopts{grid-template-columns:1fr}
+  #emDlg .eh,#emDlg .ef{padding-left:16px;padding-right:16px}#emDlg .emeta,#emDlg .eframe,#emDlg .eskip,#emDlg .ereply{margin-left:16px;margin-right:16px}#emDlg .ego .btn{flex:1}}
+
 @media (prefers-reduced-motion:no-preference){#drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(30px);opacity:.6}}}
 
 /* money sub-pages + budget */
@@ -511,10 +545,28 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
     <button class="btn ghost" type="button" id="qCancel">Cancel</button>
   </form>
 </dialog>
+<dialog id="emDlg" aria-labelledby="emTitle">
+  <div class="eh"><div><small id="emKicker">Preview</small><h2 id="emTitle"></h2></div><button type="button" class="ex" id="emX" aria-label="Close">×</button></div>
+  <dl class="emeta" id="emMeta"><dt>To</dt><dd id="emTo"></dd><dt>Subject</dt><dd id="emSub"></dd><dt id="emAttL">Attached</dt><dd id="emAtt"></dd></dl>
+  <p class="eskip hidden" id="emSkip"></p>
+  <div class="eframe" id="emFrame"><p id="emLoad">Loading the email…</p><iframe id="emIfr" title="Email preview" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe></div>
+  <div class="ereply hidden" id="emReply"></div>
+  <div class="ef">
+    <div class="eopts" id="emOpts">
+      <label class="eopt"><input type="radio" name="emWhen" value="now" checked><div><b>Send now</b><span>Goes out right away</span></div></label>
+      <label class="eopt"><input type="radio" name="emWhen" value="later"><div><b>Schedule for later</b><span>Pick a day and time</span></div></label>
+    </div>
+    <div class="ewhen hidden" id="emWhen">
+      <div class="chips" id="emChips"></div>
+      <div class="edt"><label>Date<input type="date" id="emD" name="send-date"></label><label>Time (Eastern)<input type="time" id="emT" name="send-time" step="300"></label></div>
+    </div>
+    <div class="ego"><p id="emNote"></p><button type="button" class="btn ghost" id="emCancel">Cancel</button><button type="button" class="btn" id="emOk">Send now</button></div>
+  </div>
+</dialog>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/app/app.js?v=10" defer></script>
+<script src="/app/app.js?v=11" defer></script>
 <script src="/app/budget.js?v=3" defer></script>
 </body>
 </html>
