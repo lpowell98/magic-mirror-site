@@ -507,10 +507,10 @@ function drawTipCard(b,due){
   const card=$("tipCard"), done=!(due>0.005), tip=+b.tip||0;
   card.classList.toggle("hidden",b.status==="Cancelled"); card.classList.toggle("wide",!done); $("payCard").classList.toggle("hidden",done);
   const past=(parseDay(b.date)||new Date(8.64e15))<new Date(new Date().toDateString());
-  $("tipLead").innerHTML= tip>0&&done ? `<b>Thank you for your ${money(tip)} tip!</b> It goes to the attendants who ran your booth. You're welcome to add more any time.`
-    : tip>0 ? `<b>Your ${money(tip)} tip is included in your balance.</b> Thank you! It goes to the attendants who run your booth.`
-    : done&&past ? `<b>Your booking is paid in full.</b> If our attendants made your night, you can leave them an optional tip. 100% goes to the team who ran your booth.`
-    : `Want to thank your attendants? You can leave an optional tip now or after your event. 100% goes to the team who runs your booth.`;
+  $("tipLead").innerHTML= tip>0&&done ? `<b>Thank you for your ${money(tip)} tip!</b> You're welcome to add more any time.`
+    : tip>0 ? `<b>Your ${money(tip)} tip is included in your balance.</b> Thank you!`
+    : done&&past ? `<b>Your booking is paid in full.</b> If our attendants made your night, you can leave them an optional tip.`
+    : `Want to thank your attendants? You can leave an optional tip now or after your event.`;
   S.ptip=S.ptip||75;
   const pick=v=>{ S.ptip=v; tipTiles($("pTipRow"),v,false,pick); if(v!=="other"){ $("pTipAmt").value=(+v).toFixed(2); } else { $("pTipAmt").value=""; $("pTipAmt").focus(); } label(); };
   const label=()=>{ const v=tipVal($("pTipAmt").value); $("tipBtn").textContent=v?`Leave a ${money(v).replace(".00","")} tip`:"Leave a tip"; };
@@ -933,7 +933,7 @@ async function startTip(amount,btn){
       $("manageMsg").textContent="Confirming your payment…";
       const r=await api(null,{action:"confirmPay",id,key,session:paid});
       if(r.ok){ openWithBooking(r.booking,false); $("manageMsg").textContent="";
-        if(r.tip){ $("tipCard").scrollIntoView({block:"center"}); $("tipNote").textContent="Thank you! Your "+money(r.amount)+" tip was received and goes to your attendants. A receipt is on its way to your email."; return; }
+        if(r.tip){ $("tipCard").scrollIntoView({block:"center"}); $("tipNote").textContent="Thank you! Your "+money(r.amount)+" tip was received. A receipt is on its way to your email."; return; }
         $("payBtn").scrollIntoView({block:"center"});
         $("payNote").textContent="Thank you! Your payment of "+money(r.amount)+" was received. A receipt is on its way to your email."; return; }
       $("manageMsg").textContent=r.error||"We couldn't confirm your payment yet. If you were charged, we'll update your booking shortly.";

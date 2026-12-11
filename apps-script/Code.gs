@@ -2034,8 +2034,8 @@ function applySession_(s) {
 function tipEmails_(id, amt, live) {
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, subject: `Thank you for the tip, ${r[COL.FN - 1]}! (Booking #${id})`,
-    preheader: `Your ${money_(amt)} tip goes to the attendants who ran your booth.`,
-    htmlBody: eHead_('Tip received', `Thank you, ${esc_(r[COL.FN - 1])}!`, `Your ${money_(amt)} tip for <b style="color:${EM.ink}">${esc_(r[COL.EVNAME - 1])}</b> goes to the attendants who ran your booth. It means a lot to them.`) +
+    preheader: `We received your ${money_(amt)} tip. Thank you!`,
+    htmlBody: eHead_('Tip received', `Thank you, ${esc_(r[COL.FN - 1])}!`, `Your ${money_(amt)} tip for <b style="color:${EM.ink}">${esc_(r[COL.EVNAME - 1])}</b> was received. Thank you so much!`) +
       eAmount_('Tip', amt, 'Paid by card') + eSmall_('Your updated invoice is attached.') + portalLink_(r, 'View your booking') + `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`,
     attachments: invoiceAttach_(r) });
   sendMail_({ to: CONFIG.NOTIFY, subject: `${live ? '' : '(TEST) '}Tip: ${money_(amt)} from ${r[COL.FN - 1]} ${r[COL.LN - 1]}, ${r[COL.EVNAME - 1]} (Booking #${id})`,
@@ -2130,7 +2130,7 @@ function reviewEmail_(r) {
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
     eSmall_(`Your code works whether or not you leave a review. If anything wasn't right, reply to this email and we'll make it right.`) +
     (num_(r[COL.TIP - 1]) > 0 ? '' : eSub_('Thank your attendants') +
-      eP_('If our team made your night, you can leave them an optional tip from your booking page. 100% goes to the attendants who ran your booth.') +
+      eP_('If our team made your night, you can leave them an optional tip from your booking page.') +
       emailButton_(esc_(portalUrl_(r[0], keyOf_(r)) + '&tip=1'), 'Leave a tip')) +
     `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`;
 }
