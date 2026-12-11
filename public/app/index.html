@@ -199,6 +199,23 @@ details.edit summary span{font-size:13px;color:var(--muted)}details.edit[open] s
 .bubble.later{border:1px dashed var(--accent);background:transparent;align-self:flex-end}.bubble.later.bad{border-color:#ff8a80}
 .bubble .linkbtn{display:block;margin-top:6px;background:none;border:0;padding:0;color:var(--accent);font-weight:600;text-decoration:underline;cursor:pointer}
 #msgs .or{align-self:center;color:var(--muted);font-size:13px}
+/* reply attachments */
+.attz{flex-basis:100%;border:2px dashed var(--surface2);padding:8px 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.attz.over{border-color:var(--accent);background:rgba(251,169,36,.06)}
+.attb{background:none;border:1px solid var(--accent);color:var(--accent);padding:7px 12px;font-weight:600;font-size:14px;cursor:pointer;min-height:38px}
+.attb:hover{background:rgba(251,169,36,.1)}.attb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.atth{color:var(--muted);font-size:13px}
+.attz .files{flex-basis:100%;margin-top:0}.attz .files:empty{display:none}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;white-space:normal}
+.chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.08);border:1px solid var(--line);padding:4px 8px;font-size:13px;color:var(--ink);text-decoration:none;max-width:100%}
+a.chip:hover{border-color:var(--accent)}
+.chip b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.chip span{color:var(--muted);white-space:nowrap}
+.chip.up span{color:var(--accent)}.chip.bad{border-color:#ff8a80}.chip.bad span{color:#ff8a80}
+.chip button{background:none;border:0;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;padding:0 2px;min-width:26px;min-height:26px}
+.chip button:hover{color:#ff8a80}
+.meter{flex-basis:100%;height:4px;background:var(--surface2)}.meter i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.aterr{flex-basis:100%;color:#ff8a80;font-size:13px}.aterr:empty{display:none}
 .h1row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.h1row .btn{margin-top:8px}
 #editSec:not(details) h4:first-of-type{margin-top:8px}
 
@@ -566,7 +583,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/app/app.js?v=11" defer></script>
+<script src="/app/app.js?v=12" defer></script>
 <script src="/app/budget.js?v=3" defer></script>
 </body>
 </html>
