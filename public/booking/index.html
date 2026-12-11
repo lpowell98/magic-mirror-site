@@ -440,6 +440,19 @@
 .bk .mfile{display:flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left;background:#fff;border:1px solid rgba(0,0,0,.14);padding:8px 10px;font:inherit;font-size:14px;color:inherit;cursor:pointer;min-height:44px}
 .bk .mfile:hover{border-color:var(--purple,#6e266c)}.bk .mfile:disabled{opacity:.6;cursor:wait}
 .bk .mfile b{font-weight:600;overflow-wrap:anywhere}.bk .mfile small{color:var(--paper-muted);font-size:12px}
+.bk .attz{max-width:760px;margin-top:10px;border:2px dashed rgba(0,0,0,.18);padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.bk .attz.over{border-color:var(--purple,#6e266c);background:#f6f0fa}
+.bk .attb{background:#fff;border:2px solid var(--purple,#6e266c);color:var(--purple,#6e266c);padding:8px 14px;font:inherit;font-size:15px;font-weight:600;cursor:pointer;min-height:44px}
+.bk .attb:hover{background:#f6f0fa}.bk .attb:focus-visible{outline:3px solid var(--gold,#fba924);outline-offset:2px}
+.bk .atth{color:var(--paper-muted);font-size:13px}
+.bk .mchips{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}.bk .mchips:empty{display:none}
+.bk .mchip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid rgba(0,0,0,.14);padding:4px 4px 4px 10px;font-size:14px;max-width:100%}
+.bk .mchip b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.bk .mchip span{color:var(--paper-muted);font-size:12px;white-space:nowrap}.bk .mchip.up span{color:var(--purple,#6e266c)}
+.bk .mchip.bad{border-color:#c62828}.bk .mchip.bad span{color:#c62828}
+.bk .mchip button{background:none;border:0;color:var(--paper-muted);font-size:20px;line-height:1;cursor:pointer;min-width:36px;min-height:36px}
+.bk .mchip button:hover{color:#c62828}
+.bk .meter{flex-basis:100%;height:4px;background:rgba(0,0,0,.1)}.bk .meter i{display:block;height:100%;width:0;background:var(--purple,#6e266c);transition:width .2s}
 .bk .thread .empty{color:var(--paper-muted)}
 /* details summary */
 .bk .dsum{background:var(--paper);padding:14px 18px;margin-bottom:8px;max-width:760px}
@@ -834,6 +847,13 @@
         <div class="thread" id="thread" aria-live="polite"></div>
         <label for="msgText">Your message</label>
         <textarea id="msgText" name="message" rows="4" maxlength="2000"></textarea>
+        <div class="attz" id="mDrop">
+          <button type="button" class="attb" id="mPick">📎 Attach files</button>
+          <span class="atth" id="mHint">Photos, PDFs or documents · up to 5 files, 20 MB in all</span>
+          <input type="file" id="mFile" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf,.pages,.numbers,.key,image/*,application/pdf">
+          <div class="mchips" id="mFiles"></div>
+          <div class="meter hidden" id="mMeter" aria-hidden="true"><i></i></div>
+        </div>
         <p style="margin-top:16px"><button type="button" class="btn" id="msgSend">Send message</button></p>
         <div class="msg" id="msgStatus" role="status" aria-live="polite"></div>
       </div>
@@ -872,6 +892,6 @@
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/booking/booking.js?v=16" defer></script>
+<script src="/booking/booking.js?v=17" defer></script>
 </body>
 </html>

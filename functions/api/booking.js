@@ -20,8 +20,9 @@ export async function onRequestPost({ request, env }) {
   let body;
   try { body = JSON.parse(raw); } catch { return json({ ok: false, error: 'Bad request' }, 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string') return json({ ok: false, error: 'Bad request' }, 400);
-  // Only the signed-in Dashboard's file upload may be large; Apps Script checks the session token.
-  const isUpload = body.action === 'adminCall' && body.fn === 'adminUpload';
+  // Only file uploads may be large: the Dashboard's (Apps Script checks the session token) and a client's
+  // from their booking's Messages tab (Apps Script checks the booking key, type, size and rate).
+  const isUpload = (body.action === 'adminCall' && body.fn === 'adminUpload') || body.action === 'upload';
   if (raw.length > MAX_BYTES && !isUpload) return json({ ok: false, error: 'Request too large' }, 413);
 
   const ip = request.headers.get('CF-Connecting-IP') || '';

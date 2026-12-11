@@ -813,13 +813,57 @@ async function loadMessages(){
   try{ const r=await api(null,{action:"messages",...auth()}); if(r.ok){ drawThread(r.messages); renderTabs(); } }
   catch(e){ $("thread").innerHTML='<p class="empty">We couldn\'t load your messages.</p>'; }
 }
+/* Files attached to a message: each uploads as soon as it is picked, then Send passes their ids. */
+const FILE_MAX=10*1024*1024, FILES_MAX=20*1024*1024, FILES_PER_MSG=5;
+const FILE_OK=/\.(pdf|jpe?g|png|gif|webp|heic|heif|docx?|xlsx?|pptx?|txt|csv|rtf|pages|numbers|key)$/i;
+let ATT=[];
+const fsize=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB";
+const UPLOAD_ERR={TYPE:"This type of file can't be attached. Send photos, PDFs or documents.",TOO_BIG:"Files can be up to 10 MB each.",FULL:"This booking has reached its file limit. Please email us instead.",TOO_MANY:TOO_MANY};
+function attDraw(){
+  const total=ATT.reduce((a,f)=>a+f.size,0);
+  $("mFiles").innerHTML=ATT.map((a,i)=>`<span class="mchip${a.err?" bad":a.id?"":" up"}"><b>${esc(a.name)}</b><span>${a.err?"Didn't upload":a.id?fsize(a.size):"Uploading…"}</span><button type="button" aria-label="Remove ${esc(a.name)}" data-rm="${i}">×</button></span>`).join("");
+  $("mMeter").classList.toggle("hidden",!ATT.length); $("mMeter").firstElementChild.style.width=Math.min(100,total/FILES_MAX*100)+"%";
+  $("mHint").textContent=ATT.length?`${fsize(total)} of 20 MB`:"Photos, PDFs or documents · up to 5 files, 20 MB in all";
+}
+const toB64=file=>new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=()=>no(new Error("read")); r.readAsDataURL(file); });
+function attAdd(list){
+  const st=$("msgStatus"); st.classList.remove("err"); st.textContent=""; let msg="";
+  if(!live()){ st.textContent="Files can be attached once your booking is saved online."; return; }
+  for(const file of list){
+    if(ATT.length>=FILES_PER_MSG){ msg=`You can attach up to ${FILES_PER_MSG} files to one message.`; break; }
+    if(!FILE_OK.test(file.name)){ msg=`${file.name}: please attach photos, PDFs or documents.`; continue; }
+    if(!file.size){ msg=`${file.name} is empty.`; continue; }
+    if(file.size>FILE_MAX){ msg=`${file.name} is ${fsize(file.size)}. Files can be up to 10 MB each.`; continue; }
+    if(ATT.reduce((a,f)=>a+f.size,0)+file.size>FILES_MAX){ msg=`${file.name} would take this message over 20 MB.`; continue; }
+    const a={name:file.name,size:file.size,id:"",err:""}; ATT.push(a);
+    (async()=>{
+      try{ const r=await api(null,{action:"upload",...auth(),name:file.name,data:await toB64(file)});
+        if(!r.ok) throw new Error(UPLOAD_ERR[r.error]||"We couldn't upload that file. Please try again.");
+        a.id=r.file.id; if(a.gone) api(null,{action:"discard",...auth(),file:a.id}).catch(()=>{}); }
+      catch(e){ a.err=1; st.classList.add("err"); st.textContent=`${file.name}: ${e.message==="read"||e instanceof TypeError?"We couldn't upload that file. Please try again.":e.message}`; }
+      attDraw(); })();
+  }
+  if(msg){ st.classList.add("err"); st.textContent=msg; }
+  attDraw();
+}
+$("mPick").onclick=()=>$("mFile").click();
+$("mFile").onchange=e=>{ attAdd(e.target.files); e.target.value=""; };
+$("mFiles").onclick=e=>{ const b=e.target.closest("button[data-rm]"); if(!b) return;
+  const a=ATT.splice(Number(b.dataset.rm),1)[0]; if(a){ if(a.id) api(null,{action:"discard",...auth(),file:a.id}).catch(()=>{}); else a.gone=true; } attDraw(); };
+{ const d=$("mDrop");
+  d.ondragover=e=>{ e.preventDefault(); d.classList.add("over"); };
+  d.ondragleave=e=>{ if(!d.contains(e.relatedTarget)) d.classList.remove("over"); };
+  d.ondrop=e=>{ e.preventDefault(); d.classList.remove("over"); if(e.dataTransfer&&e.dataTransfer.files.length) attAdd(e.dataTransfer.files); }; }
+
 $("msgSend").onclick=async()=>{
   const t=$("msgText").value.trim(), st=$("msgStatus"); st.classList.remove("err");
-  if(!t){ st.classList.add("err"); st.textContent="Please type a message."; $("msgText").focus(); return; }
+  if(ATT.some(a=>!a.id&&!a.err)){ st.textContent="Wait a moment for your files to finish uploading."; return; }
+  if(ATT.some(a=>a.err)){ st.classList.add("err"); st.textContent="Remove the files that didn't upload, then send."; return; }
+  if(!t&&!ATT.length){ st.classList.add("err"); st.textContent="Please type a message."; $("msgText").focus(); return; }
   const btn=$("msgSend"); btn.disabled=true; btn.textContent="Sending…";
-  try{ const r=await api(null,{action:"message",...auth(),text:t});
-    if(r.ok){ drawThread(r.messages); renderTabs(); $("msgText").value=""; st.textContent="Message sent. We'll reply by email and here."; }
-    else { st.classList.add("err"); st.textContent="We couldn't send your message. Please try again."; } }
+  try{ const r=await api(null,{action:"message",...auth(),text:t,files:ATT.map(a=>a.id)});
+    if(r.ok){ drawThread(r.messages); renderTabs(); $("msgText").value=""; ATT=[]; attDraw(); st.textContent="Message sent. We'll reply by email and here."; }
+    else { st.classList.add("err"); st.textContent=r.error==="TOO_MANY"?TOO_MANY:/attached file/.test(r.error||"")?r.error:"We couldn't send your message. Please try again."; } }
   catch(e){ st.classList.add("err"); st.textContent="We couldn't reach the booking system. Please email inquiries@magicmirrorrentalservices.com."; }
   btn.disabled=false; btn.textContent="Send message";
 };

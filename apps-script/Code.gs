@@ -95,6 +95,10 @@ function doPost(e) {
       const f = authRow_(b); if (!f) return json(authError_());
       return json(PORTAL_READS[action](b, f));
     }
+    if (action === 'upload' || action === 'discard') {   // saving a file to Drive doesn't need the sheet lock
+      const f = authRow_(b); if (!f) return json(authError_());
+      return json(action === 'upload' ? clientUpload_(b, f) : clientDiscard_(b, f));
+    }
     if (action !== 'book' && !PORTAL_WRITES[action]) return json({ ok: false, error: 'Unknown action' });
   } catch (err) { Logger.log(err); return json({ ok: false, error: 'Something went wrong. Please try again.' }); }
 
@@ -1023,12 +1027,17 @@ function getMessages_(f) {
   return { ok: true, messages: list };
 }
 
+// b.files: ids of files the client uploaded for this message (portal action "upload"), optional.
 function addMessage_(b, f) {
-  const text = clip_(b.text, 2000); if (!text) return { ok: false, error: 'Message is empty' };
+  const text = clip_(b.text, 2000);
+  let files = [];
+  try { files = checkFiles_(f.r[0], b.files, 'mmrs:cpending'); } catch (e) { return { ok: false, error: e.message }; }
+  if (!text && !files.length) return { ok: false, error: 'Message is empty' };
   if (limited_('msg:' + f.r[0], 10, 3600) || limited_('msg-ip:' + REQ.ip, 30, 3600)) return tooMany_();
   // The owner alert goes out from the timer once the client has stopped typing for a couple of minutes,
   // so several messages in a row arrive as one email.
-  logMessage_(f.r[0], 'Client', txt_(text), 'Portal', 'alert:pending');
+  logMessage_(f.r[0], 'Client', txt_(text), 'Portal', 'alert:pending', null, files);
+  files.forEach(x => markFile_(x.id, 'sent'));
   try { ensureTick_(); } catch (e) { Logger.log('ensureTick_: ' + e); }
   return getMessages_(f);
 }
@@ -1038,10 +1047,12 @@ function ownerMessageAlert_(r, msgs) {
   const name = r[COL.FN - 1] + ' ' + r[COL.LN - 1], many = msgs.length > 1;
   sendMail_({ to: CONFIG.NOTIFY, replyTo: r[COL.EMAIL - 1],
     subject: `${many ? msgs.length + ' new messages' : 'New message'} from ${name}, ${r[COL.EVNAME - 1]} (Booking #${r[0]})`,
-    preheader: msgs[msgs.length - 1].text.slice(0, 90),
+    preheader: (msgs[msgs.length - 1].text || 'Sent you a file').slice(0, 90),
     htmlBody: eHead_(`Message · booking #${esc_(r[0])}`, `${esc_(name)} wrote:`) +
       msgs.map(m => (many ? eSmall_(esc_(fmtStamp_(m.at))) : '') +
-        `<div style="margin:0 0 ${many ? 16 : 24}px;padding:18px 20px;background:${EM.tint};border-left:4px solid ${BRAND.gold};font-size:16px">${esc_(m.text.replace(/^'/, '')).replace(/\n/g, '<br>')}</div>`).join('') +
+        `<div style="margin:0 0 ${many ? 16 : 24}px;padding:18px 20px;background:${EM.tint};border-left:4px solid ${BRAND.gold};font-size:16px">${esc_(m.text.replace(/^'/, '')).replace(/\n/g, '<br>')}` +
+        (m.files.length ? `<div style="margin-top:${m.text ? 12 : 0}px;font-size:14px">📎 ${m.files.map(x => `<a href="https://drive.google.com/file/d/${encodeURIComponent(x.id)}/view" style="color:${BRAND.purple};font-weight:600">${esc_(x.name)}</a> (${esc_(fileSize_(x.size))})`).join(', ')}</div>` : '') +
+        `</div>`).join('') +
       eSmall_(`${esc_(r[COL.EVNAME - 1])} · ${esc_(longDate_(r[COL.DATE - 1]))}`) +
       eSmall_(`Reply to this email to answer ${esc_(r[COL.FN - 1])} directly (your reply is copied into their booking within a few minutes), or reply from the dashboard.`) +
       emailButton_(BRAND.dashboard, 'Reply in the dashboard') });
@@ -1555,13 +1566,39 @@ function adminDiscardUpload(id, fileId) {
   if (file && file.getDescription() === 'mmrs:pending') file.setTrashed(true);
   return { ok: true };
 }
+/* Client uploads from the portal's Messages tab. Same 10 MB / 20 MB / 5 files limits, but only common
+   document and photo types, at most 15 uploads an hour per booking (30 per IP) and 60 files per booking. */
+const CLIENT_FILE_OK = /\.(pdf|jpe?g|png|gif|webp|heic|heif|docx?|xlsx?|pptx?|txt|csv|rtf|pages|numbers|key)$/i;
+function clientUpload_(b, f) {
+  const id = f.r[0];
+  const name = String(b.name || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '').trim().slice(0, 120);
+  if (!name || !CLIENT_FILE_OK.test(name)) return { ok: false, error: 'TYPE' };
+  if (limited_('up:' + id, 15, 3600) || limited_('up-ip:' + REQ.ip, 30, 3600)) return tooMany_();
+  let bytes; try { bytes = Utilities.base64Decode(String(b.data || '')); } catch (e) { return { ok: false, error: 'That file could not be read' }; }
+  if (!bytes.length) return { ok: false, error: 'That file is empty' };
+  if (bytes.length > FILE_MAX) return { ok: false, error: 'TOO_BIG' };
+  const folder = bookingFilesFolder_(id), all = folder.getFiles(); let n = 0;
+  while (all.hasNext()) { const x = all.next(); if (!x.isTrashed()) n++; }
+  if (n >= 60) return { ok: false, error: 'FULL' };
+  const file = folder.createFile(Utilities.newBlob(bytes, mimeOf_(name), name));
+  file.setDescription('mmrs:cpending');
+  return { ok: true, file: { id: file.getId(), name, size: bytes.length } };
+}
+function clientDiscard_(b, f) {
+  const file = bookingFile_(f.r[0], b.file);
+  if (file && file.getDescription() === 'mmrs:cpending') file.setTrashed(true);
+  return { ok: true };
+}
+function fileSize_(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+
 // Checks file ids passed with a reply: each must be an upload in this booking's folder. Returns [{ id, name, size }].
-function checkFiles_(id, fileIds) {
+// state: the Drive description each file must have (Dashboard uploads: any but a client's; client: 'mmrs:cpending').
+function checkFiles_(id, fileIds, state) {
   const ids = Array.isArray(fileIds) ? fileIds.map(String).filter((x, i, a) => x && a.indexOf(x) === i) : [];
   if (ids.length > FILES_PER_MSG) throw new Error(`Attach up to ${FILES_PER_MSG} files per message`);
   const files = ids.map(fid => {
     const f = bookingFile_(id, fid);
-    if (!f) throw new Error('One of the attached files is gone. Remove it and attach it again.');
+    if (!f || (state ? f.getDescription() !== state : f.getDescription() === 'mmrs:cpending')) throw new Error('One of the attached files is gone. Remove it and attach it again.');
     return { id: f.getId(), name: f.getName(), size: f.getSize() };
   });
   if (files.reduce((a, x) => a + x.size, 0) > FILES_MAX) throw new Error('Attachments can be up to 20 MB in all');
@@ -1577,11 +1614,11 @@ function mimeOf_(name) {
     mp4: 'video/mp4', mov: 'video/quicktime' })[ext] || 'application/octet-stream';
 }
 
-// Client portal: download a file we sent them. Only files listed on a message of this booking.
+// Client portal: download a file on a message of this booking (ours or theirs).
 function getMessageFile_(b, f) {
   if (limited_('file:' + f.r[0], 40, 3600)) return tooMany_();
   const want = String(b.file || ''), id = f.r[0];
-  const listed = messageRows_().some(m => String(m.id) === String(id) && m.from === 'Magic Mirror' && m.files.some(x => x.id === want));
+  const listed = messageRows_().some(m => String(m.id) === String(id) && m.files.some(x => x.id === want));
   const file = listed && bookingFile_(id, want);
   if (!file) return { ok: false, error: 'That file is no longer available' };
   const blob = file.getBlob();
@@ -1596,7 +1633,7 @@ function cleanUnsentFiles_() {
     const files = subs.next().getFiles();
     while (files.hasNext()) {
       const file = files.next();
-      if (file.getDescription() === 'mmrs:pending' && file.getDateCreated().getTime() < cutoff && file.getLastUpdated().getTime() < cutoff) file.setTrashed(true);
+      if (/^mmrs:c?pending$/.test(file.getDescription()) && file.getDateCreated().getTime() < cutoff && file.getLastUpdated().getTime() < cutoff) file.setTrashed(true);
     }
   }
 }
