@@ -85,6 +85,10 @@ const safeType = (v) => (Object.prototype.hasOwnProperty.call(EVENT_LINES, v.eve
 const typeWord = (v) => (safeType(v) === 'Other' ? 'event' : safeType(v).toLowerCase());
 const safeDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v.event_date) ? longDate(v.event_date) : '');
 
+// Fills the rest of the inbox preview with characters that take no space, so the logo label and letterhead
+// text don't show after the preview line (same as the booking emails in apps-script/Code.gs).
+const PRE_PAD = '&#847;&zwnj;&#65279;'.repeat(110);
+
 function autoReplySubject(v) {
   const t = safeType(v);
   return `Your ${t === 'Other' ? 'event' : t.toLowerCase()} inquiry with Magic Mirror`;
@@ -116,8 +120,8 @@ function autoReplyHtml(v) {
     `<td valign="top" style="padding:${i ? '10px' : '0'} 0 0;font-size:15px;font-weight:600;color:#17121b">${value}</td></tr>`;
   const facts = [['Event', esc(safeType(v))], d ? ['Date', esc(d)] : null, ['Reply by', 'Within 1 business day']].filter(Boolean)
     .map((r, i) => row(r[0], r[1], i)).join('');
-  const pre = `Thanks, ${safeName(v)}! We'll be in touch within 1 business day.`;
-  return `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>
+  const pre = `Thanks for reaching out about your ${typeWord(v)}. We'll reply within 1 business day${d ? ' with availability for ' + d : ''}.`;
+  return `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all">${esc(pre)}${PRE_PAD}</div>
 <div style="margin:0;padding:24px 6px;background:#eeece9;${F}">
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;border-collapse:collapse">
   <tr><td align="center" style="background:#0e0b11;padding:26px 32px 22px;border-bottom:3px solid #fba924">
@@ -162,8 +166,8 @@ function inquiryHtml(v) {
   const mail = `<a href="mailto:${esc(v.email)}" style="color:#6e266c">${esc(v.email)}</a>`;
   const facts = [['Name', esc(`${v.first_name} ${v.last_name}`)], ['Email', mail], ['Mobile', esc(v.phone)],
     ['Event date', esc(longDate(v.event_date))], ['Event type', esc(v.event_type)]].map((r, i) => row(r[0], r[1], i)).join('');
-  const pre = `${v.first_name} ${v.last_name} · ${v.event_type} on ${v.event_date}`;
-  return `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>
+  const pre = `${v.first_name} ${v.last_name} asked about ${v.event_type === 'Other' ? 'an event' : 'a ' + String(v.event_type).toLowerCase()} on ${longDate(v.event_date)}. Reply to this email to answer.`;
+  return `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all">${esc(pre)}${PRE_PAD}</div>
 <div style="margin:0;padding:24px 6px;background:#eeece9;${F}">
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;border-collapse:collapse">
   <tr><td align="center" style="background:#0e0b11;padding:26px 32px 22px;border-bottom:3px solid #fba924">
