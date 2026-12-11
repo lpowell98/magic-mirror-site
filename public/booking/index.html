@@ -270,6 +270,27 @@
 .bk .payamt label{margin:0 8px 0 0}
 .bk .payamt input{max-width:160px}
 .bk .note{color:var(--accent);margin-top:12px;font-weight:600}
+/* optional tip: booking page (Review and pay) and client portal */
+.bk .tipbox{margin-top:24px;background:var(--surface);border:2px solid #3a2f42;border-left:4px solid var(--accent);padding:16px 18px}
+.bk .tipbox legend{float:left;width:100%;padding:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px;font:700 17px var(--head)}
+.bk .tipbox legend em{font:600 13px var(--body);font-style:normal;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.bk .tipbox legend+*{clear:both}
+.bk .tipbox p{color:var(--muted);font-size:14px;margin:4px 0 12px}
+.bk .tiprow{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
+.bk .tiprow button{font:inherit;color:var(--ink);background:var(--bg);border:2px solid #3a2f42;padding:10px 4px;cursor:pointer;text-align:center;transition:border-color .2s}
+.bk .tiprow button:hover{border-color:var(--purple-light)}
+.bk .tiprow button.on{background:var(--purple-deep);border-color:var(--accent)}
+.bk .tiprow button small{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.bk .tiprow button span{font:800 18px var(--head);font-variant-numeric:tabular-nums}
+.bk .tipother{display:flex;align-items:center;gap:8px;margin-top:12px}
+.bk .tipother label{margin:0 8px 0 0}
+.bk .tipother input{max-width:140px}
+.bk #tipCard{border-top:3px solid var(--accent)}
+.bk #tipCard.wide{grid-column:1/-1}
+.bk #tipCard .tiplead{display:flex;gap:12px;align-items:flex-start;margin:0 0 14px;color:var(--muted);font-size:15px;line-height:1.5}
+.bk #tipCard .tiplead i{flex:none;width:40px;height:40px;display:grid;place-items:center;background:var(--purple-deep);color:var(--accent);font-style:normal;font-size:20px}
+.bk #tipCard .tiplead b{color:var(--ink)}
+.bk #tipCard .tipfine{color:var(--muted);font-size:13px;margin:10px 0 0}
 .bk .note:empty{display:none}
 .bk .pane{margin-top:20px}
 .bk .paper{background:#fff;color:var(--paper-ink);padding:clamp(20px,3vw,44px)}
@@ -668,6 +689,11 @@
           <div class="promo-row"><input type="text" id="coupon" name="coupon" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="30" aria-describedby="promoMsg"><button type="button" class="btn" id="promoBtn">Apply</button></div>
           <div class="help" id="promoMsg" role="status" aria-live="polite">Have a promo code? Enter it and press Apply.</div>
         </div>
+        <fieldset class="tipbox" id="tipBox"><legend>Add a tip for your attendants <em>Optional</em></legend>
+          <p>You can also leave a tip after your event from your booking page.</p>
+          <div class="tiprow" id="tipRow"></div>
+          <div class="tipother hidden" id="tipOther"><label for="tipIn">Tip</label><span>$</span><input type="text" id="tipIn" name="tip" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+        </fieldset>
         <fieldset class="payfs"><legend>How would you like to pay?</legend>
           <div class="paychoice" id="pay"></div></fieldset>
         <div class="check"><input type="checkbox" id="terms" name="terms" required><label for="terms">I accept the <a href="/terms/" target="_blank" rel="noopener">terms &amp; conditions</a> (opens in a new tab) <span class="req">*</span></label></div>
@@ -718,6 +744,15 @@
           <div class="payamt"><label for="payAmt">Amount</label><span>$</span><input type="text" id="payAmt" name="amount" inputmode="decimal" autocomplete="off"></div>
           <button class="btn" style="margin-top:16px;width:100%" id="payBtn">Make payment</button>
           <div class="note" id="payNote" role="status" aria-live="polite"></div>
+        </div>
+        <div class="card hidden" id="tipCard">
+          <h3>Thank your team</h3>
+          <div class="tiplead"><i aria-hidden="true">★</i><div id="tipLead"></div></div>
+          <div class="tiprow" id="pTipRow" role="group" aria-label="Tip amount"></div>
+          <div class="payamt" style="margin-top:12px"><label for="pTipAmt">Tip</label><span>$</span><input type="text" id="pTipAmt" name="tip-amount" inputmode="decimal" autocomplete="off"></div>
+          <button class="btn" style="margin-top:16px;width:100%" id="tipBtn">Leave a tip</button>
+          <div class="note" id="tipNote" role="status" aria-live="polite"></div>
+          <p class="tipfine">Optional. Paid securely by card through Stripe, and a receipt is emailed to you.</p>
         </div>
       </div>
     </div>
@@ -833,6 +868,6 @@
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/booking/booking.js?v=14" defer></script>
+<script src="/booking/booking.js?v=15" defer></script>
 </body>
 </html>

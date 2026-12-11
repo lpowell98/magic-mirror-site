@@ -306,7 +306,8 @@ function drawMoney(){
   const owed=up.reduce((s,b)=>s+Math.max(0,bal(b)),0), soon=up.filter(b=>daysTo(b)<=30).reduce((s,b)=>s+Math.max(0,bal(b)),0);
   const ytd=D.bookings.filter(b=>live(b)&&String(key(b.date)).slice(0,4)===yr);
   $("mStats").innerHTML=[[money(owed),"Still owed (all upcoming)","hero"],[money(soon),"Due in the next 30 days","gold"],
-    [money(ytd.reduce((s,b)=>s+b.paid,0)),yr+" collected",""],[money(ytd.reduce((s,b)=>s+b.total,0)),yr+" booked",""]]
+    [money(ytd.reduce((s,b)=>s+b.paid,0)),yr+" collected",""],[money(ytd.reduce((s,b)=>s+b.total,0)),yr+" booked",""],
+    [money(ytd.reduce((s,b)=>s+(b.tip||0),0)),yr+" tips",""]]
     .map(([v,l,c])=>`<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
   const due=up.filter(b=>bal(b)>0);
   $("dueCount").textContent=due.length?`${due.length} booking${due.length===1?"":"s"}`:"";
@@ -393,11 +394,11 @@ function openBooking(id,keep,focus){
     </dl></div>
     ${D.prices?editForm(b):""}
     <div class="sec" id="pays"><h3>Payments</h3>
-      <div class="money"><div><b>${money(b.total)}</b><span>Total</span></div><div><b>${money(b.paid)}</b><span>Paid</span></div>${b.status==="Cancelled"?`<div><b>${money(b.paid)}</b><span>Kept (cancelled)</span></div>`:`<div><b class="${bal(b)>0?"owe":""}">${money(bal(b))}</b><span>Balance</span></div>`}</div>
+      <div class="money"><div><b>${money(b.total)}</b><span>Total${b.tip>0?` (incl. ${money(b.tip)} tip)`:""}</span></div><div><b>${money(b.paid)}</b><span>Paid</span></div>${b.status==="Cancelled"?`<div><b>${money(b.paid)}</b><span>Kept (cancelled)</span></div>`:`<div><b class="${bal(b)>0?"owe":""}">${money(bal(b))}</b><span>Balance</span></div>`}</div>
       ${pays.length?`<table class="paytbl" style="margin-bottom:10px"><tbody>${pays.map(p=>`<tr style="cursor:default"><td>${esc(p.date)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td><td class="num ${p.amount<0?"owe":""}">${money(p.amount)}</td></tr>`).join("")}</tbody></table>`:""}
       <div class="btns" style="margin-bottom:12px"><button type="button" class="btn ghost" id="bInvoice">Download invoice PDF</button></div>
       <form class="f" id="payForm">
-        <label style="flex:1 1 110px">Type<select id="pType" style="width:100%"><option value="pay">Payment</option><option value="refund">Refund</option></select></label>
+        <label style="flex:1 1 110px">Type<select id="pType" style="width:100%"><option value="pay">Payment</option><option value="tip">Tip</option><option value="refund">Refund</option></select></label>
         <label style="flex:1 1 100px">Amount<input type="number" id="pAmt" name="payment-amount" min="0.01" step="0.01" inputmode="decimal" style="width:100%" required value="${bal(b)>0?bal(b):""}"></label>
         <label style="flex:1 1 150px">Method<select id="pMethod" style="width:100%">${METHODS.map(x=>`<option>${x}</option>`).join("")}</select></label>
         <label style="flex:1 1 140px">Date<input type="date" id="pDate" name="payment-date" value="${y}-${m}-${d}" style="width:100%"></label>
@@ -471,8 +472,10 @@ function openBooking(id,keep,focus){
     const [py,pm,pd]=($("pDate").value||"").split("-");
     const refund=$("pType").value==="refund";
     if(refund&&!confirm(`Record a refund of ${money(Number($("pAmt").value)||0)} to ${b.fn} ${b.ln}? This only records it: send the money back through ${$("pMethod").value} yourself.`)) return;
-    busy(btn,async()=>{ setData(await run("adminAddPayment",id,{amount:$("pAmt").value,method:$("pMethod").value,date:py?`${pm}/${pd}/${py}`:"",note:$("pNote").value,refund})); toast(refund?"Refund recorded":"Payment added"); }); };
-  $("pType").onchange=e=>{ const r=e.target.value==="refund"; $("pAmt").value=r?(b.paid>0?b.paid:""):(bal(b)>0?bal(b):""); $("pAmt").max=r?b.paid:""; };
+    const tip=$("pType").value==="tip";
+    busy(btn,async()=>{ setData(await run("adminAddPayment",id,{amount:$("pAmt").value,method:$("pMethod").value,date:py?`${pm}/${pd}/${py}`:"",note:$("pNote").value,refund,tip})); toast(refund?"Refund recorded":tip?"Tip recorded":"Payment added"); }); };
+  $("pType").onchange=e=>{ const r=e.target.value==="refund", t=e.target.value==="tip"; $("pAmt").value=r?(b.paid>0?b.paid:""):t?"":(bal(b)>0?bal(b):""); $("pAmt").max=r?b.paid:"";
+    e.target.closest("form").querySelector("button[type=submit]").textContent=r?"Record refund":t?"Add tip":"Add payment"; };
   $("nSave").onclick=e=>busy(e.target,async()=>{ setData(await run("adminUpdate",id,{adminNotes:$("nAdmin").value,teamNotes:$("nTeam").value})); toast("Notes saved"); });
   if(!D.scheduled){ $("rAt").closest("label").remove(); $("rLater").remove(); document.querySelector("#msgs .or").remove(); }
   else {
@@ -507,7 +510,7 @@ function editPrice(s,promo){ const P=D.prices; let sub=0;
   return Math.round((sub-off+fee)*100)/100; }
 function editPromo(b){ if(!b.coupon) return null;
   const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); if(p) return p;
-  const gap=Math.round((editPrice(editWas(b),null)-b.total)*100)/100; return gap>0?{type:"amount",amount:gap}:null; }
+  const gap=Math.round((editPrice(editWas(b),null)-(b.total-(b.tip||0)))*100)/100; return gap>0?{type:"amount",amount:gap}:null; }
 function editForm(b,isNew){
   const P=D.prices, w=editWas(b), types=EVENT_TYPES.includes(b.type)||!b.type?EVENT_TYPES:[b.type,...EVENT_TYPES];
   const inp=(id,label,val,extra="",grow="1 1 140px")=>`<label style="flex:${grow}">${label}<input type="text" id="${id}" value="${esc(val)}" autocomplete="off" style="width:100%" ${extra}></label>`;
@@ -538,7 +541,8 @@ function editForm(b,isNew){
         <label style="flex:1 1 220px">Prints<select id="ePrint" style="width:100%" ${isNew?"required":""}>${w.print?"":`<option value="" selected>${esc(isNew?"Choose…":b.print||"None")}</option>`}${Object.keys(P.prints).map(k=>`<option value="${k}" ${k===w.print?"selected":""}>${esc(P.prints[k][0])} (${money(P.prints[k][1])})</option>`).join("")}</select></label>
         <fieldset style="flex:1 1 100%"><legend>Extra time</legend><div class="checks">${Object.keys(P.times).map(k=>`<label><input type="checkbox" class="eTime" value="${k}" ${w.times.includes(k)?"checked":""}> ${esc(P.times[k][0].replace(/^Additional Time \((.*)\)$/,"$1"))} (${money(P.times[k][1])})</label>`).join("")}</div></fieldset>
         ${isNew?`<label style="flex:1 1 160px">Promo code<input type="text" id="eCoupon" maxlength="30" autocomplete="off" style="width:100%;text-transform:uppercase"></label>
-        <label style="flex:2 1 220px">How they found you<input type="text" id="eRef" maxlength="150" autocomplete="off" placeholder="e.g. phone call, referral" style="width:100%"></label>`:""}</div>
+        <label style="flex:2 1 220px">How they found you<input type="text" id="eRef" maxlength="150" autocomplete="off" placeholder="e.g. phone call, referral" style="width:100%"></label>`:""}
+        <label style="flex:1 1 120px">Tip for attendants<input type="number" id="eTip" value="${b.tip>0?b.tip:""}" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="0.00" style="width:100%"></label></div>
       <p class="etotal" id="eTotal" aria-live="polite"></p>
       <div class="f" style="align-items:center;gap:14px">
         ${isNew?`<label class="echeck"><input type="checkbox" id="eNotify" checked> Email the client their booking confirmation, invoice and booking link</label>`
@@ -557,6 +561,7 @@ function editValues(){
     times:[...document.querySelectorAll(".eTime:checked")].map(x=>x.value) };
   if($("ePkg").value) f.pkg=$("ePkg").value; if($("ePrint").value) f.print=$("ePrint").value;
   if($("eMiles").dataset.touched&&$("eMiles").value!=="") f.miles=$("eMiles").value;
+  f.tip=Math.max(0,Math.round((Number($("eTip").value)||0)*100)/100);
   return f;
 }
 function wireEdit(b,busy){
@@ -564,8 +569,9 @@ function wireEdit(b,busy){
   $("eMiles").addEventListener("input",e=>{ e.target.dataset.touched="1"; });
   const show=()=>{ const f=editValues(), s={pkg:f.pkg||w.pkg, print:f.print||w.print, times:f.times, miles:f.miles!==undefined?Math.max(0,Number(f.miles)||0):w.miles};
     const moved=f.miles===undefined&&(f.vAddr!==b.vAddr||f.vZip!==b.vZip);
-    const same=s.pkg===w.pkg&&s.print===w.print&&s.times.join()===w.times.join()&&s.miles===w.miles;
-    const t=same?b.total:editPrice(s,promo);
+    const tipSame=Math.abs(f.tip-(b.tip||0))<0.005;
+    const same=s.pkg===w.pkg&&s.print===w.print&&s.times.join()===w.times.join()&&s.miles===w.miles&&tipSame;
+    const t=same?b.total:Math.round(((s.pkg===w.pkg&&s.print===w.print&&s.times.join()===w.times.join()&&s.miles===w.miles?b.total-(b.tip||0):editPrice(s,promo))+f.tip)*100)/100;
     $("eTotal").innerHTML=same?`Total stays <b>${money(b.total)}</b>`:`New total <b>${money(t)}</b> (was ${money(b.total)})`+
       (b.paid>0?` · balance after save <b>${money(Math.round((t-b.paid)*100)/100)}</b>`:"")+(b.coupon?` · promo ${esc(b.coupon)} still applies`:"")+(moved?`<br><small>New venue: the miles and travel fee will be worked out again from Google Maps when you save.</small>`:"");
     $("eNotify").checked=$("eNotify").dataset.touched?$("eNotify").checked:!(same&&!moved&&f.date===b.date);
@@ -603,7 +609,7 @@ function openNewBooking(){
   miles.addEventListener("input",()=>{ miles.dataset.touched="1"; });
   const show=()=>{ const f=editValues(); if(!f.pkg||!f.print){ $("eTotal").textContent="Choose a package and prints to see the total."; return; }
     const promo=(D.promos||[]).find(x=>x.code===$("eCoupon").value.trim().toUpperCase())||null;
-    const t=editPrice({pkg:f.pkg,print:f.print,times:f.times,miles:f.miles!==undefined?Math.max(0,Number(f.miles)||0):0},promo);
+    const t=editPrice({pkg:f.pkg,print:f.print,times:f.times,miles:f.miles!==undefined?Math.max(0,Number(f.miles)||0):0},promo)+f.tip;
     $("eTotal").innerHTML=`Total <b>${money(t)}</b>`+(f.miles===undefined?" plus travel, worked out from the venue address by Google Maps":"")+(promo?` · promo ${esc(promo.code)} applied`:""); };
   form.oninput=show; form.onchange=show; show();
   $("eCancel").onclick=closeDrawer;
@@ -611,7 +617,7 @@ function openNewBooking(){
     const bad=[...form.querySelectorAll("input,select")].find(x=>!x.checkValidity()) || (!$("eType").value&&$("eType"));
     if(bad){ $("eMsg").textContent=`Check “${(bad.closest("label")||{}).firstChild?.textContent?.trim()||"this field"}”.`; bad.focus(); return; }
     const v=editValues(), f={eventType:v.type,evName:v.evName,date:v.date,start:v.start,end:v.end,arrive:v.arrive,depart:v.depart,vName:v.vName,vAddr:v.vAddr,vZip:v.vZip,
-      fn:v.fn,ln:v.ln,email:v.email,phone:v.phone,street:v.street,zip:v.zip,pkg:v.pkg,print:v.print,times:v.times,coupon:$("eCoupon").value.trim(),ref:$("eRef").value.trim()};
+      fn:v.fn,ln:v.ln,email:v.email,phone:v.phone,street:v.street,zip:v.zip,pkg:v.pkg,print:v.print,times:v.times,coupon:$("eCoupon").value.trim(),ref:$("eRef").value.trim(),tip:v.tip};
     const opts={status:$("eStatus").value,notify:$("eNotify").checked,miles:v.miles};
     const save=async force=>{ try{ return await run("adminCreateBooking",f,{...opts,force}); }
       catch(err){ if(String(err.message)==="DATE_TAKEN"&&!force){
