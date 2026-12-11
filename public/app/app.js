@@ -110,6 +110,66 @@ const live=b=>b.status!=="Cancelled";
 const upcoming=()=>D.bookings.filter(b=>live(b)&&key(b.date)>=today()).sort((a,b)=>key(a.date)-key(b.date));
 // "Email button" rows only note that an email went out; they aren't part of the conversation.
 const isTalk=x=>x.via!=="Email button";
+
+/* ---------- reply attachments ----------
+   Each picked file uploads right away (adminUpload saves it to Drive) and shows as a chip; Send and Schedule
+   pass the uploaded file ids. Kept per booking in ATT, so a redraw of the drawer doesn't lose them. */
+const FILE_MAX=10*1024*1024, FILES_MAX=20*1024*1024, FILES_PER_MSG=5;
+const FILE_BLOCKED=/\.(ade|adp|apk|appx|appxbundle|bat|cab|chm|cmd|com|cpl|diagcab|diagcfg|diagpack|dll|dmg|ex|ex_|exe|hta|img|ins|iso|isp|jar|jnlp|js|jse|lib|lnk|mde|msc|msi|msix|msixbundle|msp|mst|nsh|pif|ps1|scr|sct|shb|sys|vb|vbe|vbs|vhd|vxd|wsc|wsf|wsh|xll)$/i;
+const ATT={};
+const fsize=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB";
+const ficon=n=>/\.(jpe?g|png|gif|webp|heic|heif)$/i.test(n)?"🖼":"📄";
+// Files on a sent or scheduled message; open in Drive (you own them).
+function fileChips(files,link){
+  if(!files||!files.length) return "";
+  return `<span class="files">${files.map(f=>link?`<a class="chip" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view" target="_blank" rel="noopener">${ficon(f.name)} <b>${esc(f.name)}</b><span>${fsize(f.size)}</span></a>`
+    :`<span class="chip">${ficon(f.name)} <b>${esc(f.name)}</b><span>${fsize(f.size)}</span></span>`).join("")}</span>`;
+}
+const attIds=id=>(ATT[id]||[]).filter(a=>a.fid).map(a=>a.fid);
+function attReady(id){
+  const l=ATT[id]||[];
+  if(l.some(a=>!a.fid&&!a.err)){ toast("Wait for the files to finish uploading"); return false; }
+  if(l.some(a=>a.err)){ toast("Remove the files that didn't upload first"); return false; }
+  return true;
+}
+function attDraw(id){
+  if(cur!==id||!$("rFiles")) return;
+  const l=ATT[id]||[], total=l.reduce((a,f)=>a+f.size,0);
+  $("rFiles").innerHTML=l.map((a,i)=>`<span class="chip${a.err?" bad":a.fid?"":" up"}">${ficon(a.name)} <b>${esc(a.name)}</b><span>${a.err?esc(a.err):a.fid?fsize(a.size):"Uploading…"}</span><button type="button" aria-label="Remove ${esc(a.name)}" data-rm="${i}">×</button></span>`).join("");
+  $("rMeter").classList.toggle("hidden",!l.length);
+  $("rMeter").firstElementChild.style.width=Math.min(100,total/FILES_MAX*100)+"%";
+  $("rHint").textContent=l.length?`${fsize(total)} of 20 MB`:"or drop files here · up to 5 files, 20 MB in all";
+}
+const b64=file=>new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=()=>no(new Error("Couldn't read the file")); r.readAsDataURL(file); });
+function attAdd(id,list){
+  const l=ATT[id]=ATT[id]||[]; let msg="";
+  for(const file of list){
+    if(l.length>=FILES_PER_MSG){ msg=`Up to ${FILES_PER_MSG} files per message.`; break; }
+    if(FILE_BLOCKED.test(file.name)){ msg=`${file.name}: Gmail doesn't allow this type of file.`; continue; }
+    if(!file.size){ msg=`${file.name} is empty.`; continue; }
+    if(file.size>FILE_MAX){ msg=`${file.name} is ${fsize(file.size)}. Files can be up to 10 MB each.`; continue; }
+    if(l.reduce((a,f)=>a+f.size,0)+file.size>FILES_MAX){ msg=`${file.name} would take this message over 20 MB.`; continue; }
+    const a={name:file.name,size:file.size,fid:"",err:""}; l.push(a);
+    (async()=>{ try{ const r=await run("adminUpload",id,file.name,await b64(file)); a.fid=r.id; a.name=r.name; if(a.gone) run("adminDiscardUpload",id,r.id).catch(()=>{}); }
+      catch(e){ a.err=e.message==="Request too large"?"Too big":"Didn't upload"; toast(`${file.name}: ${e.message||e}`); }
+      attDraw(id); })();
+  }
+  if($("rErr")) $("rErr").textContent=msg;
+  attDraw(id);
+}
+function attSetup(id){
+  const drop=$("rDrop"); if(!drop) return;
+  $("rPick").onclick=()=>$("rFile").click();
+  $("rFile").onchange=e=>{ attAdd(id,e.target.files); e.target.value=""; };
+  $("rFiles").onclick=e=>{ const btn=e.target.closest("button[data-rm]"); if(!btn) return;
+    const l=ATT[id]||[], a=l.splice(Number(btn.dataset.rm),1)[0]; $("rErr").textContent="";
+    if(a){ if(a.fid) run("adminDiscardUpload",id,a.fid).catch(()=>{}); else a.gone=true; }
+    attDraw(id); };
+  drop.ondragover=e=>{ e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave=e=>{ if(!drop.contains(e.relatedTarget)) drop.classList.remove("over"); };
+  drop.ondrop=e=>{ e.preventDefault(); drop.classList.remove("over"); if(e.dataTransfer&&e.dataTransfer.files.length) attAdd(id,e.dataTransfer.files); };
+  attDraw(id);
+}
 function convos(){
   const m={}; D.messages.filter(isTalk).forEach(x=>{ (m[x.id]=m[x.id]||[]).push(x); });
   return Object.keys(m).map(id=>{ const list=m[id].sort((a,b)=>a.ts-b.ts); const last=list[list.length-1];
@@ -429,10 +489,18 @@ function openBooking(id,keep,focus){
       <button type="button" class="btn" id="nSave">Save notes</button></div></div>
     <div class="sec" id="msgs"><h3>Messages</h3>
       <div class="thread">${thread.map(x=>!isTalk(x)?`<div class="mnote">✉ ${esc(x.text)} · ${esc(x.at)}</div>`
-        :`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}${x.via==="Email"?" · by email":x.via==="Scheduled"?" · scheduled":x.via==="Sheet"?" · from the sheet":""}</small>${esc(x.text)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
-      ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}
+        :`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}${x.via==="Email"?" · by email":x.via==="Scheduled"?" · scheduled":x.via==="Sheet"?" · from the sheet":""}</small>${esc(x.text)}${fileChips(x.files,true)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
+      ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}${fileChips(m.files,true)}
         ${m.status==="Scheduled"?`<button type="button" class="linkbtn" data-resched="${m.row}">Change time</button><button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button>`:""}</div>`).join("")}</div>`:""}
       <div class="f"><label style="width:100%">Reply (emails ${esc(b.email)} and shows in their portal)<textarea id="rText" name="reply" maxlength="2000"></textarea></label>
+      <div class="attz" id="rDrop">
+        <button type="button" class="attb" id="rPick">📎 Attach files</button>
+        <span class="atth" id="rHint"></span>
+        <input type="file" id="rFile" multiple hidden>
+        <div class="files" id="rFiles"></div>
+        <div class="meter" id="rMeter" aria-hidden="true"><i></i></div>
+        <div class="aterr" id="rErr" role="status"></div>
+      </div>
       <button type="button" class="btn" id="rSend">Send reply</button>
       <span class="or">or</span>
       <label style="flex:0 1 220px">Send later at<input type="datetime-local" id="rAt" name="send-at" style="width:100%"></label>
@@ -487,15 +555,18 @@ function openBooking(id,keep,focus){
     const loc=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}T${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
     $("rAt").value=loc(soon); $("rAt").min=loc(new Date());
     $("rLater").onclick=e=>{ const text=$("rText").value.trim(), at=new Date($("rAt").value).getTime();
-      if(!text){ toast("Write the message first"); $("rText").focus(); return; }
+      if(!attReady(id)) return;
+      if(!text&&!attIds(id).length){ toast("Write the message first"); $("rText").focus(); return; }
       if(!(at>Date.now()+60000)){ toast("Pick a time at least a minute from now"); $("rAt").focus(); return; }
-      busy(e.target,async()=>{ setData(await run("adminScheduleReply",id,text,at)); toast("Scheduled for "+etTime(at)); }); };
+      busy(e.target,async()=>{ const d=await run("adminScheduleReply",id,text,at,attIds(id)); ATT[id]=[]; setData(d); toast("Scheduled for "+etTime(at)); }); };
     document.querySelectorAll("[data-resched]").forEach(btn=>btn.onclick=()=>{ const m=sched.find(x=>x.row===Number(btn.dataset.resched)); if(m) openEmail(b,"",{row:m.row,at:m.at,reply:m.text}); });
     document.querySelectorAll("[data-emresched]").forEach(btn=>btn.onclick=()=>{ const m=emSched.find(x=>x.row===Number(btn.dataset.emresched)); if(m) openEmail(b,m.kind,{row:m.row,at:m.at}); });
     document.querySelectorAll("[data-unsched]").forEach(btn=>btn.onclick=()=>{ if(!confirm("Cancel this scheduled message? It won't be sent.")) return;
       busy(btn,async()=>{ setData(await run("adminCancelScheduled",id,Number(btn.dataset.unsched))); toast("Scheduled message cancelled"); }); });
   }
-  $("rSend").onclick=e=>{ if(!$("rText").value.trim()) return; busy(e.target,async()=>{ setData(await run("adminReply",id,$("rText").value)); toast("Reply sent"); }); };
+  $("rSend").onclick=e=>{ if(!attReady(id)) return; if(!$("rText").value.trim()&&!attIds(id).length) return;
+    busy(e.target,async()=>{ const d=await run("adminReply",id,$("rText").value,attIds(id)); ATT[id]=[]; setData(d); toast("Reply sent"); }); };
+  attSetup(id);
   document.querySelectorAll("[data-send]").forEach(btn=>btn.onclick=()=>openEmail(b,btn.dataset.send));
 }
 /* ---------- edit a booking ---------- */

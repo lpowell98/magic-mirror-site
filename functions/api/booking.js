@@ -11,14 +11,18 @@
 const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbxhDac5Mxk2Q7a5mGAyA_N_vj-bxNKTG33sIv7THBLbF6DkzW5L6Hf4viE2ZVU8AI0/exec';
 const BOT_CHECKED = new Set(['book', 'portalCode', 'adminCode', 'adminLogin']);
 const MAX_BYTES = 700000;   // a drawn signature can be up to ~400 KB
+const UPLOAD_MAX_BYTES = 14500000;   // Dashboard file upload: one file up to 10 MB, base64 is a third bigger
 
 export async function onRequestPost({ request, env }) {
   if (!allowedOrigin(request)) return json({ ok: false, error: 'FORBIDDEN' }, 403);
   const raw = await request.text();
-  if (raw.length > MAX_BYTES) return json({ ok: false, error: 'Request too large' }, 413);
+  if (raw.length > UPLOAD_MAX_BYTES) return json({ ok: false, error: 'Request too large' }, 413);
   let body;
   try { body = JSON.parse(raw); } catch { return json({ ok: false, error: 'Bad request' }, 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string') return json({ ok: false, error: 'Bad request' }, 400);
+  // Only the signed-in Dashboard's file upload may be large; Apps Script checks the session token.
+  const isUpload = body.action === 'adminCall' && body.fn === 'adminUpload';
+  if (raw.length > MAX_BYTES && !isUpload) return json({ ok: false, error: 'Request too large' }, 413);
 
   const ip = request.headers.get('CF-Connecting-IP') || '';
   if (BOT_CHECKED.has(body.action) && env.TURNSTILE_SECRET) {

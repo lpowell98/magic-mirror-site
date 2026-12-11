@@ -63,7 +63,8 @@ const PORTAL_READS = {
   lookup: (b, f) => ({ ok: true, booking: bookingView_(f.r) }),
   contract: (b, f) => getContract_(f),
   messages: (b, f) => getMessages_(f),
-  invoice: getInvoice_
+  invoice: getInvoice_,
+  file: getMessageFile_
 };
 const PORTAL_WRITES = {
   sign: signContract_, template: saveTemplate_, details: saveDetails_, message: addMessage_,
@@ -981,18 +982,20 @@ function saveDetails_(b, f) {
 // Sheet (a row typed here by hand with From = "Magic Mirror"; the timer emails it to the client).
 // Ref is for the timer: alert:pending / alert:sent on client messages, the Gmail message id on Email rows,
 // wait:<hash> / sent on Sheet rows.
-const MSG_HEAD = ['Booking ID', 'Sent', 'From', 'Message', 'Via', 'Ref'];
+// Files: the files sent with a Dashboard reply, as JSON [{ id, name, size }] (Drive file ids; see Message files below).
+const MSG_HEAD = ['Booking ID', 'Sent', 'From', 'Message', 'Via', 'Ref', 'Files'];
 const MSG_COLS = MSG_HEAD.length;
 function messagesSheet_() {
   const ss = SpreadsheetApp.getActive();
   let sh = ss.getSheetByName('Messages');
   if (!sh) { sh = ss.insertSheet('Messages'); sh.appendRow(MSG_HEAD); sh.setFrozenRows(1); }
-  if (sh.getLastColumn() < MSG_COLS) {
-    sh.getRange(1, 5, 1, 2).setValues([MSG_HEAD.slice(4)]);
+  if (sh.getLastColumn() < MSG_COLS && sh.getRange(1, 5).getValue() !== MSG_HEAD[4]) {
+    sh.getRange(1, 5, 1, 2).setValues([MSG_HEAD.slice(4, 6)]);
     // Rows already on the tab were sent the old way: the timer must never email them again.
     const props = PropertiesService.getScriptProperties();
     if (!props.getProperty('MSG_SCAN_ROW')) props.setProperty('MSG_SCAN_ROW', String(sh.getLastRow()));
   }
+  if (sh.getRange(1, MSG_COLS).getValue() !== MSG_HEAD[MSG_COLS - 1]) sh.getRange(1, MSG_COLS).setValue(MSG_HEAD[MSG_COLS - 1]);
   return sh;
 }
 // All rows as objects. row is the sheet row number.
@@ -1000,12 +1003,13 @@ function messageRows_() {
   const sh = messagesSheet_(), n = sh.getLastRow();
   return n < 2 ? [] : sh.getRange(2, 1, n - 1, MSG_COLS).getValues().map((r, i) => ({
     row: i + 2, id: Number(r[0]) || 0, at: r[1], ts: r[1] instanceof Date ? r[1].getTime() : 0, from: String(r[2] || ''),
-    text: String(r[3] || ''), via: String(r[4] || ''), ref: String(r[5] || '') }));
+    text: String(r[3] || ''), via: String(r[4] || ''), ref: String(r[5] || ''), files: filesOf_(r[6]) }));
 }
-function logMessage_(id, from, text, via, ref, when) {
+function logMessage_(id, from, text, via, ref, when, files) {
   const sh = messagesSheet_(), row = sh.getLastRow() + 1;
   sh.getRange(row, 4).setNumberFormat('@');
-  sh.getRange(row, 1, 1, MSG_COLS).setValues([[Number(id), when || new Date(), from, text, via, ref || '']]);
+  sh.getRange(row, 7).setNumberFormat('@');
+  sh.getRange(row, 1, 1, MSG_COLS).setValues([[Number(id), when || new Date(), from, text, via, ref || '', files && files.length ? JSON.stringify(files) : '']]);
 }
 // A real conversation message (not a note that an email button was used).
 const isTalk_ = m => m.via !== 'Email button';
@@ -1014,7 +1018,8 @@ function getMessages_(f) {
   const sh = messagesSheet_(), n = sh.getLastRow();
   const list = n < 2 ? [] : sh.getRange(2, 1, n - 1, MSG_COLS).getValues()
     .filter(r => String(r[0]) === String(f.r[0]) && String(r[4]) !== 'Email button')
-    .map(r => ({ at: fmtStamp_(r[1]), from: String(r[2]) === 'Client' ? 'You' : (r[2] || CONFIG.BUSINESS), text: String(r[3]) }));
+    .map(r => ({ at: fmtStamp_(r[1]), from: String(r[2]) === 'Client' ? 'You' : (r[2] || CONFIG.BUSINESS), text: String(r[3]).replace(/^'/, ''),
+      files: filesOf_(r[6]).map(x => ({ id: x.id, name: x.name, size: x.size })) }));
   return { ok: true, messages: list };
 }
 
@@ -1091,7 +1096,7 @@ function adminData() {
   }));
   try { ensureTick_(); } catch (e) { Logger.log('ensureTick_: ' + e); }
   const messages = messageRows_().filter(m => m.id)
-    .map(m => ({ id: m.id, at: fmtStamp_(m.at), ts: m.ts, from: m.from, text: m.text.replace(/^'/, ''), via: m.via }));
+    .map(m => ({ id: m.id, at: fmtStamp_(m.at), ts: m.ts, from: m.from, text: m.text.replace(/^'/, ''), via: m.via, files: m.files }));
   const ps = paymentsSheet_(), pn = ps.getLastRow();
   const payments = pn < 2 ? [] : ps.getRange(2, 1, pn - 1, 5).getValues().filter(r => r[0] !== '')
     .map(r => ({ id: Number(r[0]), date: fmtDate_(r[1]), amount: num_(r[2]), method: String(r[3]), note: String(r[4]) }));
@@ -1100,7 +1105,7 @@ function adminData() {
     .map(r => ({ date: fmtDate_(r[0]), reason: String(r[1] || '') }));
   const promos = promos_().map(p => { const o = Object.assign({}, p); delete o.row; o.problem = promoProblem_(p); return o; });
   const scheduled = scheduled_().filter(m => m.status === 'Scheduled' || m.status === 'Failed' || m.status === 'Skipped')
-    .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note, kind: m.kind }));
+    .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note, kind: m.kind, files: m.files }));
   const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
   return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: CONFIG.STAFF.map(s => s.name),
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
@@ -1139,6 +1144,7 @@ function adminDeleteBooking(id, confirmId) {
     if (scan) props.setProperty('MSG_SCAN_ROW', String(scan - goneMsg.filter(r => r <= scan).length));
     wipe(schedSheet_()); wipe(paymentsSheet_());
     const log = SpreadsheetApp.getActive().getSheetByName('Automation Log'); if (log) wipe(log);
+    try { const fo = bookingFilesFolder_(id, true); if (fo) fo.setTrashed(true); } catch (e) { Logger.log('Message files: ' + e); }
     props.deleteProperty('nudged:' + id);
     if (Number(id) > Number(props.getProperty('LAST_DELETED_ID') || 0)) props.setProperty('LAST_DELETED_ID', id);
     return adminData();
@@ -1461,27 +1467,138 @@ function recordPayment_(id, amt, method, date, note, ref) {
   return true;
 }
 
-function adminReply(id, text) {
+// fileIds: files uploaded with adminUpload for this booking (optional).
+function adminReply(id, text, fileIds) {
   guard_();
-  text = clip_(text, 2000); if (!text) throw new Error('Message is empty');
-  return withLock_(() => { sendReply_(id, text); return adminData(); });
+  text = clip_(text, 2000);
+  const files = checkFiles_(id, fileIds);
+  if (!text && !files.length) throw new Error('Message is empty');
+  return withLock_(() => { sendReply_(id, text, '', files); return adminData(); });
 }
 
 // Saves a message from us on the Messages tab and emails it to the client. Callers hold the script lock.
-function sendReply_(id, text, via) {
+// files: [{ id, name, size }] from checkFiles_; they are attached to the email.
+function sendReply_(id, text, via, files) {
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+  files = files || [];
+  const blobs = files.map(x => DriveApp.getFileById(x.id).getBlob().setName(x.name));   // fails here, before logging, if a file is gone
+  replyEmail_(r, text, files, blobs);
   // "Magic Mirror" matches the From dropdown (Client / Magic Mirror) on the Messages tab.
-  logMessage_(id, 'Magic Mirror', text, via || 'Dashboard', '');
-  replyEmail_(r, text);
+  logMessage_(id, 'Magic Mirror', text, via || 'Dashboard', '', null, files);
+  files.forEach(x => markFile_(x.id, 'sent'));
 }
-function replyEmail_(r, text) {
-  const id = r[0];
+function replyEmail_(r, text, files, blobs) {
+  const id = r[0]; files = files || [];
+  const list = files.length ? eSmall_(`Attached: ${files.map(x => esc_(x.name)).join(', ')}`) : '';
   sendMail_({ to: r[COL.EMAIL - 1], replyTo: CONFIG.REPLY_TO, name: CONFIG.BUSINESS,
     subject: `New message about your ${monthDay_(r[COL.DATE - 1])} event (Booking #${id})`,
-    preheader: text.slice(0, 90),
-    htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(r[COL.FN - 1])},`) + eP_(esc_(text).replace(/\n/g, '<br>')) +
+    preheader: (text || `${files.length === 1 ? 'A file' : files.length + ' files'} from ${CONFIG.BUSINESS}`).slice(0, 90),
+    attachments: blobs && blobs.length ? blobs : undefined,
+    htmlBody: eHead_(`Booking #${esc_(id)}`, `Hi ${esc_(r[COL.FN - 1])},`) + (text ? eP_(esc_(text).replace(/\n/g, '<br>')) : '') + list +
       eSign_().replace('See you soon', 'Thanks') + `<div style="height:24px"></div>` +
       eSmall_('You can reply to this email, or send a message from your booking.') + portalLink_(r, 'Open your booking') });
+}
+
+/* ---------------- Message files ----------------
+   Files attached to a Dashboard reply. Each file is uploaded on its own as soon as it is picked (adminUpload)
+   and saved in Drive under "MMRS Message Files/Booking #N". Send and Schedule then pass the file ids, and the
+   email attaches the files from Drive when it actually goes out, so scheduled replies keep their files.
+   The Drive description of each file says where it stands: pending (picked, not sent yet), scheduled, or sent.
+   Pending files more than 2 days old are trashed by the daily run. Clients download sent files from the
+   Messages tab of their booking (portal action "file"). */
+const FILE_MAX = 10 * 1024 * 1024, FILES_MAX = 20 * 1024 * 1024, FILES_PER_MSG = 5;
+// Gmail refuses these, even inside a zip.
+const FILE_BLOCKED = /\.(ade|adp|apk|appx|appxbundle|bat|cab|chm|cmd|com|cpl|diagcab|diagcfg|diagpack|dll|dmg|ex|ex_|exe|hta|img|ins|iso|isp|jar|jnlp|js|jse|lib|lnk|mde|msc|msi|msix|msixbundle|msp|mst|nsh|pif|ps1|scr|sct|shb|sys|vb|vbe|vbs|vhd|vxd|wsc|wsf|wsh|xll)$/i;
+
+function filesOf_(v) {
+  if (!v) return [];
+  try { const a = JSON.parse(String(v)); return Array.isArray(a) ? a.filter(x => x && x.id) : []; } catch (e) { return []; }
+}
+function bookingFilesFolder_(id, existingOnly) {
+  const root = 'MMRS Message Files', it = DriveApp.getFoldersByName(root);
+  const top = it.hasNext() ? it.next() : existingOnly ? null : DriveApp.createFolder(root);
+  if (!top) return null;
+  const name = 'Booking #' + Number(id), sub = top.getFoldersByName(name);
+  return sub.hasNext() ? sub.next() : existingOnly ? null : top.createFolder(name);
+}
+function markFile_(fileId, state) { try { DriveApp.getFileById(fileId).setDescription('mmrs:' + state); } catch (e) { Logger.log('markFile_: ' + e); } }
+// The Drive file, only if it is in this booking's folder.
+function bookingFile_(id, fileId) {
+  if (!/^[\w-]{10,100}$/.test(String(fileId || ''))) return null;
+  let file; try { file = DriveApp.getFileById(String(fileId)); } catch (e) { return null; }
+  if (file.isTrashed()) return null;
+  const want = 'Booking #' + Number(id), ps = file.getParents();
+  while (ps.hasNext()) {
+    const p = ps.next(), gp = p.getParents();
+    if (p.getName() === want && gp.hasNext() && gp.next().getName() === 'MMRS Message Files') return file;
+  }
+  return null;
+}
+
+// name: the file's name; data: its contents, base64. Returns { id, name, size }.
+function adminUpload(id, name, data) {
+  guard_();
+  rowById_(id);
+  name = String(name || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '').trim().slice(0, 120) || 'file';
+  if (FILE_BLOCKED.test(name)) throw new Error(`Gmail doesn't allow this type of file (${name.split('.').pop()})`);
+  let bytes; try { bytes = Utilities.base64Decode(String(data || '')); } catch (e) { throw new Error('That file could not be read'); }
+  if (!bytes.length) throw new Error('That file is empty');
+  if (bytes.length > FILE_MAX) throw new Error('Files can be up to 10 MB each');
+  const file = bookingFilesFolder_(id).createFile(Utilities.newBlob(bytes, mimeOf_(name), name));
+  file.setDescription('mmrs:pending');
+  return { id: file.getId(), name, size: bytes.length };
+}
+// A chip removed before sending: trash the upload, unless it was already sent or scheduled.
+function adminDiscardUpload(id, fileId) {
+  guard_();
+  const file = bookingFile_(id, fileId);
+  if (file && file.getDescription() === 'mmrs:pending') file.setTrashed(true);
+  return { ok: true };
+}
+// Checks file ids passed with a reply: each must be an upload in this booking's folder. Returns [{ id, name, size }].
+function checkFiles_(id, fileIds) {
+  const ids = Array.isArray(fileIds) ? fileIds.map(String).filter((x, i, a) => x && a.indexOf(x) === i) : [];
+  if (ids.length > FILES_PER_MSG) throw new Error(`Attach up to ${FILES_PER_MSG} files per message`);
+  const files = ids.map(fid => {
+    const f = bookingFile_(id, fid);
+    if (!f) throw new Error('One of the attached files is gone. Remove it and attach it again.');
+    return { id: f.getId(), name: f.getName(), size: f.getSize() };
+  });
+  if (files.reduce((a, x) => a + x.size, 0) > FILES_MAX) throw new Error('Attachments can be up to 20 MB in all');
+  return files;
+}
+function mimeOf_(name) {
+  const ext = (String(name).split('.').pop() || '').toLowerCase();
+  return ({ pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+    heic: 'image/heic', txt: 'text/plain', csv: 'text/csv', doc: 'application/msword', zip: 'application/zip',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    mp4: 'video/mp4', mov: 'video/quicktime' })[ext] || 'application/octet-stream';
+}
+
+// Client portal: download a file we sent them. Only files listed on a message of this booking.
+function getMessageFile_(b, f) {
+  if (limited_('file:' + f.r[0], 40, 3600)) return tooMany_();
+  const want = String(b.file || ''), id = f.r[0];
+  const listed = messageRows_().some(m => String(m.id) === String(id) && m.from === 'Magic Mirror' && m.files.some(x => x.id === want));
+  const file = listed && bookingFile_(id, want);
+  if (!file) return { ok: false, error: 'That file is no longer available' };
+  const blob = file.getBlob();
+  return { ok: true, name: file.getName(), type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// Daily: trash files picked in the Dashboard but never sent (more than 2 days old).
+function cleanUnsentFiles_() {
+  const it = DriveApp.getFoldersByName('MMRS Message Files'); if (!it.hasNext()) return;
+  const subs = it.next().getFolders(), cutoff = Date.now() - 2 * 864e5;
+  while (subs.hasNext()) {
+    const files = subs.next().getFiles();
+    while (files.hasNext()) {
+      const file = files.next();
+      if (file.getDescription() === 'mmrs:pending' && file.getDateCreated().getTime() < cutoff && file.getLastUpdated().getTime() < cutoff) file.setTrashed(true);
+    }
+  }
 }
 
 /* ---------------- Scheduled replies and emails ----------------
@@ -1489,7 +1606,7 @@ function replyEmail_(r, text) {
    their kind in the Email column and are built on the day they send, so the balance and progress are current. It waits on the "Scheduled Messages" tab and the
    message timer (messageTick, every 5 minutes) sends it through sendReply_, so it looks exactly like a
    reply sent by hand. Status: Scheduled, Sent, Cancelled, Failed, or Skipped (the booking was cancelled). */
-const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note', 'Email'];
+const SCHED_HEAD = ['Booking ID', 'Send at', 'Message', 'Status', 'Created', 'Sent', 'Note', 'Email', 'Files'];
 function schedSheet_() {
   const ss = SpreadsheetApp.getActive();
   let sh = ss.getSheetByName('Scheduled Messages');
@@ -1497,7 +1614,7 @@ function schedSheet_() {
     sh = ss.insertSheet('Scheduled Messages'); sh.appendRow(SCHED_HEAD); sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, SCHED_HEAD.length).setFontWeight('bold');
   } else if (sh.getRange(1, SCHED_HEAD.length).getValue() !== SCHED_HEAD[SCHED_HEAD.length - 1]) {
-    sh.getRange(1, SCHED_HEAD.length).setValue(SCHED_HEAD[SCHED_HEAD.length - 1]).setFontWeight('bold');   // sheets made before scheduled emails
+    sh.getRange(1, 8, 1, 2).setValues([SCHED_HEAD.slice(7)]).setFontWeight('bold');   // sheets made before scheduled emails or files
   }
   return sh;
 }
@@ -1505,13 +1622,15 @@ function scheduled_() {
   const sh = schedSheet_(), n = sh.getLastRow();
   return n < 2 ? [] : sh.getRange(2, 1, n - 1, SCHED_HEAD.length).getValues().map((r, i) => ({
     row: i + 2, id: Number(r[0]), at: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])) || 0,
-    text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || ''), kind: String(r[7] || '') })).filter(m => m.id);
+    text: String(r[2] || ''), status: String(r[3] || ''), note: String(r[6] || ''), kind: String(r[7] || ''), files: filesOf_(r[8]) })).filter(m => m.id);
 }
 
 // at: when to send, in milliseconds since 1970 (the browser turns the picked date and time into this).
-function adminScheduleReply(id, text, at) {
+function adminScheduleReply(id, text, at, fileIds) {
   guard_();
-  text = clip_(text, 2000); if (!text) throw new Error('Message is empty');
+  text = clip_(text, 2000);
+  const files = checkFiles_(id, fileIds);
+  if (!text && !files.length) throw new Error('Message is empty');
   const t = checkWhen_(at);
   return withLock_(() => {
     rowById_(id);   // the booking must exist
@@ -1519,7 +1638,9 @@ function adminScheduleReply(id, text, at) {
     const sh = schedSheet_(), row = sh.getLastRow() + 1;
     sh.getRange(row, 3).setNumberFormat('@');
     sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
-    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), text, 'Scheduled', new Date(), '', '']]);
+    sh.getRange(row, 9).setNumberFormat('@');
+    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), text, 'Scheduled', new Date(), '', '', '', files.length ? JSON.stringify(files) : '']]);
+    files.forEach(x => markFile_(x.id, 'scheduled'));
     ensureTick_(true);
     return adminData();
   });
@@ -1544,7 +1665,7 @@ function adminScheduleEmail(id, kind, at) {
     const sh = schedSheet_(), row = sh.getLastRow() + 1;
     sh.getRange(row, 3).setNumberFormat('@');
     sh.getRange(row, 2).setNumberFormat('MM/dd/yyyy h:mm am/pm');
-    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), `"${RESEND_LABEL[kind]}" email`, 'Scheduled', new Date(), '', '', kind]]);
+    sh.getRange(row, 1, 1, SCHED_HEAD.length).setValues([[Number(id), new Date(t), `"${RESEND_LABEL[kind]}" email`, 'Scheduled', new Date(), '', '', kind, '']]);
     ensureTick_(true);
     return adminData();
   });
@@ -1570,6 +1691,7 @@ function adminCancelScheduled(id, row) {
     if (!m) throw new Error('That scheduled message was not found');
     if (m.status !== 'Scheduled') throw new Error('That message was already ' + m.status.toLowerCase());
     schedSheet_().getRange(m.row, 4).setValue('Cancelled');
+    m.files.forEach(x => markFile_(x.id, 'pending'));   // cleaned out of Drive with other unsent files
     return adminData();
   });
 }
@@ -1587,7 +1709,7 @@ function sendDueScheduled_() {
       if (m.kind) {   // built now, from the booking as it is today
         sendMail_(resendMail_(r, m.kind));
         logMessage_(m.id, 'Magic Mirror', `Sent the "${RESEND_LABEL[m.kind]}" email (scheduled)`, 'Email button', m.kind);
-      } else sendReply_(m.id, m.text, 'Scheduled');
+      } else sendReply_(m.id, m.text, 'Scheduled', m.files);
       sh.getRange(m.row, 4).setValue('Sent'); sh.getRange(m.row, 6).setValue(new Date());
     }
     catch (e) { Logger.log('Scheduled reply: ' + e); sh.getRange(m.row, 4).setValue('Failed'); sh.getRange(m.row, 7).setValue(clip_(e.message || e, 300)); }
@@ -1837,7 +1959,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminUpload, adminDiscardUpload, adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {
@@ -2423,6 +2545,7 @@ function runAutomations() {
     try { sendSignInAlerts(); } catch (e) { Logger.log('Sign-in alerts: ' + e); }
     try { flushClientAlerts_(true); } catch (e) { Logger.log('Client alerts: ' + e); }
     try { nudgeUnanswered_(); } catch (e) { Logger.log('Unanswered nudge: ' + e); }
+    try { cleanUnsentFiles_(); } catch (e) { Logger.log('Message files cleanup: ' + e); }
     const log = autoLog_();
     dueReminders_().forEach(m => {
       const isOwner = m.to === CONFIG.NOTIFY;
