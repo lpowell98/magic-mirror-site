@@ -4,3 +4,7 @@
 /service/  /magic-mirror/   301
 /book-now   /booking/   301
 /book-now/  /booking/   301
+/home   /   301
+/home/  /   301
+/package   /pricing/   301
+/package/  /pricing/   301
