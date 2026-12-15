@@ -14,7 +14,7 @@
 const CONFIG = {
   OWNER_EMAIL: 'lanspowelljr@gmail.com',      // where new-booking alerts go
   NOTIFY: 'lanspowelljr@gmail.com, inquiries@magicmirrorrentalservices.com',
-  ADMINS: ['lanspowelljr@gmail.com', 'inquiries@magicmirrorrentalservices.com'],  // who can open the owner dashboard
+  ADMINS: ['lanspowelljr@gmail.com', 'inquiries@magicmirrorrentalservices.com', 'sabrinmohamednur@gmail.com'],  // who can open the owner dashboard
   FROM: 'inquiries@magicmirrorrentalservices.com',   // emails are sent from this address when the sending account can use it  // who gets owner alerts (bookings, contracts, payments, messages, heads-ups)
   BUSINESS: 'Magic Mirror Rental Services',
   REPLY_TO: 'inquiries@magicmirrorrentalservices.com',
