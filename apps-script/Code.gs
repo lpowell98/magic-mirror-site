@@ -29,7 +29,7 @@ const CONFIG = {
   REVIEW_URL: '',
   PACKAGES: { bronze: ['Bronze Package', 650], silver: ['Silver Package', 850], gold: ['Gold Package', 1100] },
   PRINTS:   { tpl: ['Template Design Print-out', 0], cus: ['Custom Design Print-out', 75] },
-  STAFF:    [{ name: 'Lans', email: 'lanspowelljr@gmail.com' }, { name: 'Jonah Simon', email: '' }],  // add Jonah's email
+  STAFF:    [{ name: 'Lans', email: 'lanspowelljr@gmail.com' }, { name: 'Jonah Simon', email: '' }],  // only copied to the new Team tab the first time; edit the team in the Dashboard
   TIMES:    { t30: ['Additional Time (30 minutes)', 75], t60: ['Additional Time (1 hour)', 100], t120: ['Additional Time (2 hour)', 150] }
 };
 
@@ -84,6 +84,10 @@ function doPost(e) {
   // Owner dashboard on app.magicmirrorrentalservices.com (handles its own locking)
   if (action.indexOf('admin') === 0) {
     try { return json(adminApi_(b)); } catch (err) { return json({ ok: false, error: String(err.message || err) }); }
+  }
+  // Team portal on team.magicmirrorrentalservices.com (its own sign-in; see "Team portal" near the end)
+  if (action.indexOf('team') === 0) {
+    try { return json(teamApi_(b)); } catch (err) { Logger.log(err); return json({ ok: false, error: 'Something went wrong. Please try again.' }); }
   }
   try {
     if (action === 'dates') return json({ ok: true, taken: takenDates_() });
@@ -1126,7 +1130,8 @@ function adminData() {
   const scheduled = scheduled_().filter(m => m.status === 'Scheduled' || m.status === 'Failed' || m.status === 'Skipped')
     .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note, kind: m.kind, files: m.files }));
   const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
-  return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: CONFIG.STAFF.map(s => s.name),
+  const tm = teamForAdmin_();
+  return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: tm.team.filter(m => m.active).map(m => m.name), team: tm.team, crew: tm.crew,
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
 }
 
@@ -1181,6 +1186,7 @@ function adminUpdate(id, f) {
     }
     if (f.staff !== undefined && f.staff !== String(r[COL.STAFF - 1] || '')) {
       sh.getRange(row, COL.STAFF).setValue(clip_(f.staff, 100));
+      syncCrew_(id, staffOf_(r), String(f.staff).split(',').map(s => s.trim()).filter(String));
       notifyStaff_(r, f.staff);
     }
     if (f.adminNotes !== undefined) sh.getRange(row, COL.ADMIN_NOTES).setNumberFormat('@').setValue(clip_(f.adminNotes, 5000));
@@ -1344,18 +1350,18 @@ function staffPre_(r) {
   return `You're working ${r[COL.EVNAME - 1]} on ${preDay_(r[COL.DATE - 1])}.` +
     (at ? ` Arrive at ${at}${where ? ' at ' + where : ''}.` : where ? ` It's at ${where}.` : '');
 }
-// Tells each newly assigned staff member (who has an email in CONFIG.STAFF) about the event.
+// Tells each newly assigned worker (Active on the Team tab, with an email) about the event and asks them to confirm.
 function notifyStaff_(r, staffList) {
-  const before = String(r[COL.STAFF - 1] || '').split(',').map(s => s.trim());
+  const before = staffOf_(r), team = team_(), crew = crewMap_();
   String(staffList || '').split(',').map(s => s.trim()).filter(n => n && before.indexOf(n) === -1).forEach(n => {
-    const s = CONFIG.STAFF.find(x => x.name === n);
-    if (!s || !s.email || s.email.toLowerCase() === CONFIG.OWNER_EMAIL.toLowerCase()) return;   // no email to yourself
+    const s = team.find(x => x.name === n);
+    if (!s || !s.active || !s.email || isOwnerAddr_(s.email)) return;   // no email to yourself
+    const x = crew[crewKey_(r[0], n)], pay = x ? num_(x.v[CR.PAY]) : s.pay;
     sendMail_({ to: s.email, subject: `You're working ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
       preheader: staffPre_(r),
-      htmlBody: eHead_("You're on the team", `Hi ${esc_(n.split(' ')[0])}, you're working ${esc_(r[COL.EVNAME - 1])}.`) +
-        eFacts_([['Date', esc_(longDate_(r[COL.DATE - 1]))], ['Event', `${esc_(fmtTime_(r[COL.START - 1]))} – ${esc_(fmtTime_(r[COL.END - 1]))}`],
-          ['Arrive', esc_(fmtTime_(r[COL.ARRIVE - 1]))], ['Venue', esc_([r[COL.VNAME - 1], r[COL.VADDR - 1]].filter(String).join(', '))],
-          ['Package', esc_(r[COL.PKG - 1])], ['Booking', '#' + esc_(r[0])], ['Team notes', esc_(r[COL.TEAM_NOTES - 1] || '—')]]) +
+      htmlBody: eHead_("You're on the team", `Hi ${esc_(n.split(' ')[0])}, you're working ${esc_(r[COL.EVNAME - 1])}.`,
+          "Please open the team portal and tap I'll be there, or Can't make it, so we know you've got it.") +
+        staffFacts_(r, pay) + emailButton_(TEAM_URL, 'Confirm in the team portal') +
         eSmall_('Questions? Reply to this email.') });
   });
 }
@@ -2018,7 +2024,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminUpload, adminDiscardUpload, adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminTeamSave, adminCrewSet, adminCrewPaid, adminShiftDecide, adminUpload, adminDiscardUpload, adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {
@@ -2200,7 +2206,7 @@ function checkPassword_(pw, stored) {
 
 function pruneSessions_(props) {
   const all = props.getProperties(), now = Date.now();
-  Object.keys(all).filter(k => k.indexOf('sess:') === 0).forEach(k => {
+  Object.keys(all).filter(k => k.indexOf('sess:') === 0 || k.indexOf('tsess:') === 0).forEach(k => {
     try { if (JSON.parse(all[k]).exp < now) props.deleteProperty(k); } catch (e) { props.deleteProperty(k); }
   });
 }
@@ -2362,7 +2368,8 @@ const AUTOMATIONS = {
   ownerHeadsUp: true,       // you: event reminders 8 and 2 days before
   reviewRequest: true,      // client: thank-you + 15% code for next time + review request, 2 days after a Completed event
   reviewFollowUp: true,     // client: one gentle reminder 7 business days after the review request
-  unansweredNudge: true     // you: one reminder for a client message still unanswered after 24 hours
+  unansweredNudge: true,    // you: one reminder for a client message still unanswered after 24 hours
+  teamReminder: true        // team: the night before, arrival time, address, contact and packing list for each worker on the event
 };
 
 /* ---------------- Thank-you codes and review requests ----------------
@@ -2498,7 +2505,7 @@ function dueReminders_() {
   const logSh = autoLog_(), ln = logSh.getLastRow();
   const sent = {};   // 'id|kind' -> day number it was sent
   if (ln > 1) logSh.getRange(2, 1, ln - 1, 3).getValues().forEach(r => sent[r[0] + '|' + r[1]] = dayNum_(r[2]) || 0);
-  const out = [];
+  const out = [], crew = crewMap_();
   const add = (r, kind, to, subject, body, o) => {
     if ((r[0] + '|' + kind) in sent || !to) return;
     o = o || {};
@@ -2556,6 +2563,7 @@ function dueReminders_() {
       const a = arrivalEmail_(r);
       if (a) add(r, 'arrival', client, a.subject, a.html, { pre: a.pre });
     }
+    if (AUTOMATIONS.teamReminder && status !== 'Completed' && until === 1) teamNightBefore_(r, add, crew);
     if (bal > 0.005 && status !== 'Completed') {
       if (AUTOMATIONS.payment14 && until <= 14 && until > 7)
         add(r, 'pay14', client, `Your ${owed} balance is due for ${day}`,
@@ -2653,4 +2661,396 @@ function testSetup() {
   Logger.log('Taken dates: ' + JSON.stringify(takenDates_()));
   Logger.log('Contracts folder: ' + contractsFolder_().getUrl());   // asks for Drive access the first time
   MailApp.sendEmail(CONFIG.OWNER_EMAIL, 'MMRS booking system connected', 'Your booking back end can send email.');
+}
+
+/* ---------------- Team portal (team.magicmirrorrentalservices.com) ----------------
+   For the people who work events. A worker signs in with a code emailed to the address on the "Team" tab, and
+   only while they are Active there. Their sessions are kept apart from Dashboard sessions ('tsess:'), so a
+   worker can never reach the Dashboard. They only see events they are on (the Bookings Staff column), plus
+   open events nobody is on yet. They never see prices, payments, tips or the client's email.
+
+   Team tab:        one row per worker. Pay per event is their usual flat pay; each event can be changed.
+   Event Team tab:  one row per worker per event: their pay, reply, clock times, setup photo, packing ticks,
+                    event report and when they were paid. A row is made the first time something is saved;
+                    until then a worker on the Staff column counts as "Waiting" at their usual pay.
+   Reply values:    Waiting, Confirmed, Can't make it, Requested (asked for an open event), Request declined. */
+const TEAM_URL = 'https://team.magicmirrorrentalservices.com/';
+const TEAM_SESSION_DAYS = 14;
+const TEAM_HEAD = ['Name', 'Email', 'Phone', 'Pay per event', 'Active', 'Added'];
+const CREW_HEAD = ['Booking ID', 'Name', 'Pay', 'Reply', 'Replied', 'Arrived', 'Set up', 'Done', 'Setup photo', 'Packed',
+  'Prints used', 'Paper left', 'Issues', 'Restock', 'Report sent', 'Paid on'];
+const CR = { ID: 0, NAME: 1, PAY: 2, REPLY: 3, REPLIED: 4, ARRIVED: 5, SETUP: 6, DONE: 7, PHOTO: 8, PACKED: 9,
+  PRINTS: 10, PAPER: 11, ISSUES: 12, RESTOCK: 13, REPORT: 14, PAID: 15 };
+const REPLIES = { wait: 'Waiting', yes: 'Confirmed', no: "Can't make it", ask: 'Requested', askNo: 'Request declined' };
+const PHOTO_OK = /\.(jpe?g|png|gif|webp|heic|heif)$/i;
+
+// What to load for an event, built from what the client booked. Edit the wording here.
+const PACKING = {
+  base: ['Magic mirror booth in its road case', 'Camera, battery and charger', 'Printer and 2 rolls of 4x6 print paper',
+    'Props box', 'Extension cord, power strip and gaffer tape', 'Microfiber cloth for the mirror'],
+  gold: ['Photo booth backdrop and stand', "USB drive for the client's photos"],
+  silver: ["USB drive for the client's photos"],
+  extraTime: 'A spare roll of print paper (extra time booked)',
+  custom: 'Custom print design loaded on the booth',
+  template: name => `Print template loaded: ${name}`
+};
+function packList_(r) {
+  const pkg = String(r[COL.PKG - 1] || '').toLowerCase(), list = PACKING.base.slice();
+  if (/gold/.test(pkg)) list.push.apply(list, PACKING.gold); else if (/silver/.test(pkg)) list.push.apply(list, PACKING.silver);
+  if (String(r[COL.XTIME - 1] || '').trim()) list.push(PACKING.extraTime);
+  if (String(r[COL.PRINT - 1]) === CONFIG.PRINTS.cus[0]) list.push(PACKING.custom);
+  else if (String(r[COL.TEMPLATE - 1] || '').trim()) list.push(PACKING.template(String(r[COL.TEMPLATE - 1]).trim()));
+  return list;
+}
+
+function teamSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Team');
+  if (!sh) {   // first run: start from the names that used to live in CONFIG.STAFF
+    sh = ss.insertSheet('Team'); sh.appendRow(TEAM_HEAD); sh.setFrozenRows(1); sh.getRange(1, 1, 1, TEAM_HEAD.length).setFontWeight('bold');
+    (CONFIG.STAFF || []).forEach(s => sh.appendRow([s.name, s.email || '', '', 0, true, new Date()]));
+  }
+  return sh;
+}
+function team_() {
+  const sh = teamSheet_(), n = sh.getLastRow();
+  return n < 2 ? [] : sh.getRange(2, 1, n - 1, TEAM_HEAD.length).getValues().map((r, i) => ({
+    row: i + 2, name: String(r[0] || '').trim(), email: String(r[1] || '').trim().toLowerCase(), phone: String(r[2] || ''),
+    pay: num_(r[3]), active: r[4] === true || /^(yes|true|y|1)$/i.test(String(r[4])) })).filter(m => m.name);
+}
+const member_ = name => team_().find(m => m.name === name);
+const isOwnerAddr_ = e => !!e && CONFIG.ADMINS.some(a => a.toLowerCase() === String(e).toLowerCase());
+
+function crewSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Event Team');
+  if (!sh) { sh = ss.insertSheet('Event Team'); sh.appendRow(CREW_HEAD); sh.setFrozenRows(1); sh.getRange(1, 1, 1, CREW_HEAD.length).setFontWeight('bold'); }
+  return sh;
+}
+function crewRows_() {
+  const sh = crewSheet_(), n = sh.getLastRow();
+  return n < 2 ? [] : sh.getRange(2, 1, n - 1, CREW_HEAD.length).getValues().map((v, i) => ({ row: i + 2, v }))
+    .filter(x => x.v[CR.ID] !== '' && x.v[CR.NAME] !== '');
+}
+const crewKey_ = (id, name) => Number(id) + '|' + String(name).trim();
+function crewMap_() { const m = {}; crewRows_().forEach(x => { m[crewKey_(x.v[CR.ID], x.v[CR.NAME])] = x; }); return m; }
+const staffOf_ = r => String(r[COL.STAFF - 1] || '').split(',').map(s => s.trim()).filter(String);
+
+// The worker's row for this event, made if it doesn't exist yet. reply: what a new row starts as.
+function crewRow_(id, name, reply) {
+  const hit = crewMap_()[crewKey_(id, name)]; if (hit) return hit;
+  const m = member_(name), v = CREW_HEAD.map(() => '');
+  v[CR.ID] = Number(id); v[CR.NAME] = name; v[CR.PAY] = m ? m.pay : 0;
+  v[CR.REPLY] = reply || (m && isOwnerAddr_(m.email) ? REPLIES.yes : REPLIES.wait);
+  const sh = crewSheet_(); sh.appendRow(v);
+  return { row: sh.getLastRow(), v };
+}
+function crewSet_(x, idx, val) { x.v[idx] = val; crewSheet_().getRange(x.row, idx + 1).setValue(val); }
+
+// After the Staff column changes: removed workers lose their row (unless they already clocked in for it).
+// Someone who had asked for the event and is now put on it counts as Confirmed.
+function syncCrew_(id, before, after) {
+  const sh = crewSheet_(), map = crewMap_();
+  after.filter(n => before.indexOf(n) === -1).map(n => map[crewKey_(id, n)])
+    .filter(x => x && (String(x.v[CR.REPLY]) === REPLIES.ask || String(x.v[CR.REPLY]) === REPLIES.askNo)).forEach(x => crewSet_(x, CR.REPLY, REPLIES.yes));
+  const gone = before.filter(n => after.indexOf(n) === -1); if (!gone.length) return;
+  gone.map(n => map[crewKey_(id, n)]).filter(x => x && !x.v[CR.ARRIVED]).sort((a, b) => b.row - a.row).forEach(x => sh.deleteRow(x.row));
+}
+
+/* ----- sign in ----- */
+function teamApi_(a) {
+  const cache = CacheService.getScriptCache();
+  if (a.action === 'teamCode') {
+    if (limited_('tcode-ip:' + REQ.ip, 6, 900)) return tooMany_();
+    const email = String(a.email || '').trim().toLowerCase().slice(0, 200), m = email && team_().find(x => x.active && x.email === email);
+    if (m && !cache.get('tcodeSent:' + email)) {
+      const code = code6_();
+      cache.put('tcode:' + email, JSON.stringify({ h: sha_(code), tries: 0 }), 600);
+      cache.put('tcodeSent:' + email, '1', 45);
+      sendMail_({ to: email, subject: `${code} is your Magic Mirror team sign-in code`, preheader: 'Enter this code to open the team portal. It expires in 10 minutes.',
+        htmlBody: eHead_('Team portal', 'Your sign-in code') + eCode_(code) +
+          eSmall_("It expires in 10 minutes. If you didn't try to sign in, you can ignore this email.") });
+    }
+    return { ok: true };   // same answer either way
+  }
+  if (a.action === 'teamVerify') {
+    const email = String(a.email || '').trim().toLowerCase().slice(0, 200), key = 'tcode:' + email, raw = email && cache.get(key);
+    if (!raw) return { ok: false, error: 'That code has expired. Request a new one.' };
+    const c = JSON.parse(raw);
+    if (c.tries >= 5) { cache.remove(key); return { ok: false, error: 'Too many tries. Request a new code.' }; }
+    if (sha_(String(a.code || '').trim()) !== c.h) { c.tries++; cache.put(key, JSON.stringify(c), 600); return { ok: false, error: 'That code is not right. Check the email and try again.' }; }
+    cache.remove(key);
+    const m = team_().find(x => x.active && x.email === email); if (!m) return { ok: false, error: 'This email is not on the team.' };
+    const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, ''), props = PropertiesService.getScriptProperties();
+    props.setProperty('tsess:' + sha_(token), JSON.stringify({ email, exp: Date.now() + TEAM_SESSION_DAYS * 864e5, at: Date.now() }));
+    pruneSessions_(props);
+    return { ok: true, token, data: teamData_(m) };
+  }
+  if (a.action === 'teamLogout') {
+    if (a.token) PropertiesService.getScriptProperties().deleteProperty('tsess:' + sha_(a.token));
+    return { ok: true };
+  }
+  if (a.action === 'teamCall') {
+    const me = teamMember_(a.token); if (!me) return { ok: false, error: 'SIGNED_OUT' };
+    const fn = TEAM_FNS[a.fn]; if (!fn) return { ok: false, error: 'Unknown action' };
+    if (limited_('tcall:' + me.email, 400, 3600)) return tooMany_();
+    try { return { ok: true, value: withLock_(() => fn.apply(null, [me].concat(Array.isArray(a.args) ? a.args : []))) }; }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  }
+  return { ok: false, error: 'Unknown action' };
+}
+// The Team member behind a session, only while they are still Active on the Team tab.
+function teamMember_(token) {
+  if (!token || String(token).length < 30) return null;
+  const props = PropertiesService.getScriptProperties(), k = 'tsess:' + sha_(token), raw = props.getProperty(k);
+  if (!raw) return null;
+  const s = JSON.parse(raw);
+  if (Date.now() > s.exp) { props.deleteProperty(k); return null; }
+  return team_().find(x => x.active && x.email === s.email) || null;
+}
+
+/* ----- what a worker sees ----- */
+const stamp_ = v => v instanceof Date ? fmtTime_(v) : '';
+function contactOf_(r) {
+  return r[COL.ONSITE_NAME - 1] ? { name: String(r[COL.ONSITE_NAME - 1]), phone: String(r[COL.ONSITE_PHONE - 1] || '') }
+    : { name: `${r[COL.FN - 1]} ${r[COL.LN - 1]}`.trim(), phone: String(r[COL.PHONE - 1] || '') };
+}
+function teamEvent_(r, me, x) {
+  const v = x ? x.v : null, ev = dayNum_(r[COL.DATE - 1]), today = dayNum_(new Date());
+  let report = null;
+  if (v && v[CR.REPORT]) report = { prints: String(v[CR.PRINTS]), paper: String(v[CR.PAPER]), issues: String(v[CR.ISSUES]), restock: String(v[CR.RESTOCK]), at: fmtStamp_(v[CR.REPORT]) };
+  let packed = []; try { packed = v && v[CR.PACKED] ? JSON.parse(String(v[CR.PACKED])) : []; } catch (e) { packed = []; }
+  const c = contactOf_(r);
+  return { id: Number(r[0]), date: fmtDate_(r[COL.DATE - 1]), dayText: preDay_(r[COL.DATE - 1]), until: ev === null ? null : ev - today,
+    status: String(r[COL.STATUS - 1]), evName: String(r[COL.EVNAME - 1]), type: String(r[COL.TYPE - 1]),
+    start: niceTime_(r[COL.START - 1]) || fmtTime_(r[COL.START - 1]), end: niceTime_(r[COL.END - 1]) || fmtTime_(r[COL.END - 1]),
+    arrive: niceTime_(r[COL.ARRIVE - 1]) || fmtTime_(r[COL.ARRIVE - 1]) || (niceTime_(r[COL.START - 1]) ? minTime_(timeMin_(niceTime_(r[COL.START - 1])) - 60) : ''),
+    vName: String(r[COL.VNAME - 1] || ''), vAddr: [r[COL.VADDR - 1], r[COL.VZIP - 1]].filter(String).join(' '),
+    pkg: String(r[COL.PKG - 1] || ''), print: String(r[COL.PRINT - 1] || ''), xtime: String(r[COL.XTIME - 1] || ''),
+    template: String(r[COL.TEMPLATE - 1] || ''), guests: String(r[COL.GUESTS - 1] || ''),
+    contact: c.name, contactPhone: c.phone, setupNotes: String(r[COL.SETUP_NOTES - 1] || ''), teamNotes: String(r[COL.TEAM_NOTES - 1] || ''),
+    others: staffOf_(r).filter(n => n !== me.name),
+    pay: v ? num_(v[CR.PAY]) : me.pay, reply: v ? String(v[CR.REPLY]) : REPLIES.wait,
+    arrived: v ? stamp_(v[CR.ARRIVED]) : '', setup: v ? stamp_(v[CR.SETUP]) : '', done: v ? stamp_(v[CR.DONE]) : '',
+    photo: !!(v && v[CR.PHOTO]), packList: packList_(r), packed, report, paid: v && v[CR.PAID] ? fmtDate_(v[CR.PAID]) : '' };
+}
+function teamData_(me) {
+  const today = dayNum_(new Date()), map = crewMap_(), events = [], open = [], pay = { owed: [], paid: [] };
+  rows_().forEach(r => {
+    if (!r[0] || String(r[COL.STATUS - 1]) === 'Cancelled') return;
+    const ev = dayNum_(r[COL.DATE - 1]); if (ev === null) return;
+    const x = map[crewKey_(r[0], me.name)], on = staffOf_(r).indexOf(me.name) !== -1;
+    if (on) {
+      const e = teamEvent_(r, me, x);
+      if (ev >= today - 60) events.push(e);
+      if (e.reply !== REPLIES.no && (ev < today || e.done)) (e.paid ? pay.paid : pay.owed).push({ id: e.id, date: e.date, dayText: e.dayText, evName: e.evName, pay: e.pay, paid: e.paid });
+    } else if (ev >= today && !staffOf_(r).length) {
+      const reply = x ? String(x.v[CR.REPLY]) : '';
+      open.push({ id: Number(r[0]), date: fmtDate_(r[COL.DATE - 1]), dayText: preDay_(r[COL.DATE - 1]), evName: String(r[COL.EVNAME - 1]),
+        type: String(r[COL.TYPE - 1]), start: niceTime_(r[COL.START - 1]) || fmtTime_(r[COL.START - 1]), end: niceTime_(r[COL.END - 1]) || fmtTime_(r[COL.END - 1]),
+        arrive: teamEvent_(r, me, null).arrive, vName: String(r[COL.VNAME - 1] || ''), vAddr: String(r[COL.VADDR - 1] || ''),
+        pkg: String(r[COL.PKG - 1] || ''), pay: x ? num_(x.v[CR.PAY]) : me.pay, reply });
+    }
+  });
+  const byDate = (a, b) => (dayNum_(a.date) || 0) - (dayNum_(b.date) || 0);
+  events.sort(byDate); open.sort(byDate); pay.owed.sort(byDate); pay.paid.sort((a, b) => byDate(b, a));
+  return { me: { name: me.name, email: me.email }, events, open, pay, today: fmtDate_(new Date()) };
+}
+
+/* ----- what a worker can do ----- */
+// The booking row and this worker's place on it. Throws unless they are on the event (Staff column).
+function myEvent_(me, id) {
+  const sh = sheet_('Bookings'), r = sh.getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+  if (String(r[COL.STATUS - 1]) === 'Cancelled' || staffOf_(r).indexOf(me.name) === -1) throw new Error("You're not on this event.");
+  return r;
+}
+function teamData(me) { return teamData_(me); }
+function teamRespond(me, id, yes) {
+  const r = myEvent_(me, id), x = crewRow_(id, me.name), want = yes ? REPLIES.yes : REPLIES.no;
+  if (x.v[CR.ARRIVED] && !yes) throw new Error("You've already checked in for this event.");
+  if (String(x.v[CR.REPLY]) !== want) {
+    crewSet_(x, CR.REPLY, want); crewSet_(x, CR.REPLIED, new Date());
+    if (!yes) sendMail_({ to: CONFIG.NOTIFY, subject: `${me.name} can't make ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
+      preheader: `${me.name} turned down ${r[COL.EVNAME - 1]}. You may need someone else for ${preDay_(r[COL.DATE - 1])}.`,
+      htmlBody: eHead_('Team', `${esc_(me.name)} can't make this event.`, 'Open the Dashboard to pick someone else, or leave the Staff box empty so it shows as an open shift.') +
+        eEventFacts_(r) + emailButton_(BRAND.dashboard, 'Open the dashboard') });
+  }
+  return teamData_(me);
+}
+// Arrived, Set up, Done: on the event day (or the morning after, for events that run past midnight).
+function teamClock(me, id, step) {
+  const r = myEvent_(me, id), idx = { arrived: CR.ARRIVED, setup: CR.SETUP, done: CR.DONE }[step];
+  if (idx === undefined) throw new Error('Unknown step');
+  const off = dayNum_(new Date()) - dayNum_(r[COL.DATE - 1]);
+  if (off < 0 || off > 1) throw new Error('You can check in on the day of the event.');
+  const x = crewRow_(id, me.name);
+  if (String(x.v[CR.REPLY]) === REPLIES.no) throw new Error("You said you can't make this event. Tap I'll be there first.");
+  if (String(x.v[CR.REPLY]) !== REPLIES.yes) { crewSet_(x, CR.REPLY, REPLIES.yes); crewSet_(x, CR.REPLIED, new Date()); }
+  if (idx === CR.SETUP && !x.v[CR.ARRIVED]) crewSet_(x, CR.ARRIVED, new Date());
+  if (idx === CR.DONE && !x.v[CR.SETUP]) throw new Error('Tap Set up and tested first.');
+  if (!x.v[idx]) crewSet_(x, idx, new Date());
+  return teamData_(me);
+}
+// The setup photo, kept in Drive under "MMRS Team Photos/Booking #N". One per worker per event; a new one replaces it.
+function teamPhoto(me, id, name, data) {
+  myEvent_(me, id);
+  name = String(name || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '').trim().slice(0, 120);
+  if (!PHOTO_OK.test(name)) throw new Error('Choose a photo (JPG, PNG or HEIC).');
+  if (limited_('tphoto:' + me.email, 20, 3600)) throw new Error('Too many uploads. Try again in an hour.');
+  let bytes; try { bytes = Utilities.base64Decode(String(data || '')); } catch (e) { throw new Error('That photo could not be read'); }
+  if (!bytes.length) throw new Error('That photo is empty');
+  if (bytes.length > FILE_MAX) throw new Error('Photos can be up to 10 MB');
+  const top = (it => it.hasNext() ? it.next() : DriveApp.createFolder('MMRS Team Photos'))(DriveApp.getFoldersByName('MMRS Team Photos'));
+  const sub = (it => it.hasNext() ? it.next() : top.createFolder('Booking #' + Number(id)))(top.getFoldersByName('Booking #' + Number(id)));
+  const x = crewRow_(id, me.name);
+  if (x.v[CR.PHOTO]) { try { DriveApp.getFileById(String(x.v[CR.PHOTO])).setTrashed(true); } catch (e) { Logger.log('Old photo: ' + e); } }
+  const file = sub.createFile(Utilities.newBlob(bytes, mimeOf_(name), `${me.name} setup.${name.split('.').pop()}`));
+  crewSet_(x, CR.PHOTO, file.getId());
+  return teamData_(me);
+}
+function teamPack(me, id, ticks) {
+  const r = myEvent_(me, id), n = packList_(r).length;
+  const t = (Array.isArray(ticks) ? ticks : []).map(Number).filter(i => i >= 0 && i < n && Math.floor(i) === i);
+  crewSet_(crewRow_(id, me.name), CR.PACKED, JSON.stringify(Array.from(new Set(t)).sort((a, b) => a - b)));
+  return teamData_(me);
+}
+// The after-event report. Emails the owner every time it is sent (a second send updates it).
+function teamReport(me, id, f) {
+  const r = myEvent_(me, id); f = f || {};
+  if (dayNum_(new Date()) < dayNum_(r[COL.DATE - 1])) throw new Error('You can send the report once the event has started.');
+  const x = crewRow_(id, me.name), prints = clip_(f.prints, 20), paper = clip_(f.paper, 200), issues = clip_(f.issues, 2000), restock = clip_(f.restock, 1000);
+  [[CR.PRINTS, prints], [CR.PAPER, paper], [CR.ISSUES, issues], [CR.RESTOCK, restock]].forEach(p => crewSet_(x, p[0], txt_(p[1])));
+  crewSet_(x, CR.REPORT, new Date());
+  const flag = issues || restock;
+  sendMail_({ to: CONFIG.NOTIFY, subject: `Event report: ${r[COL.EVNAME - 1]}, ${shortDay_(r[COL.DATE - 1])}${flag ? ' (needs a look)' : ''} (Booking #${r[0]})`,
+    preheader: `${me.name} sent the report.` + (issues ? ' Issues: ' + issues.slice(0, 80) : ' No issues.'),
+    htmlBody: eHead_('Event report', esc_(r[COL.EVNAME - 1]), `From ${esc_(me.name)}.`) +
+      eFacts_([['Prints used', esc_(prints || '—')], ['Paper left', esc_(paper || '—')], ['Issues', esc_(issues || 'None')], ['Restock', esc_(restock || 'Nothing')],
+        ['Arrived', esc_(stamp_(x.v[CR.ARRIVED]) || '—')], ['Done', esc_(stamp_(x.v[CR.DONE]) || '—')]]) +
+      emailButton_(BRAND.dashboard, 'Open the dashboard') });
+  return teamData_(me);
+}
+// Ask for an open event (nobody on the Staff column yet). The owner approves it in the Dashboard.
+function teamRequest(me, id) {
+  const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
+  if (String(r[COL.STATUS - 1]) === 'Cancelled' || staffOf_(r).length || dayNum_(r[COL.DATE - 1]) < dayNum_(new Date())) throw new Error('This event is no longer open.');
+  const x = crewRow_(id, me.name, REPLIES.ask);
+  if (String(x.v[CR.REPLY]) !== REPLIES.ask) { crewSet_(x, CR.REPLY, REPLIES.ask); }
+  crewSet_(x, CR.REPLIED, new Date());
+  sendMail_({ to: CONFIG.NOTIFY, subject: `${me.name} asked to work ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
+    preheader: `${me.name} wants the open shift for ${r[COL.EVNAME - 1]}. Approve or decline it in the Dashboard.`,
+    htmlBody: eHead_('Shift request', `${esc_(me.name)} asked to work this event.`, 'Approve or decline it on the Team tab of the Dashboard.') +
+      eEventFacts_(r, [['Pay', esc_(pmoney_(num_(x.v[CR.PAY])))]]) + emailButton_(BRAND.dashboard, 'Open the dashboard') });
+  return teamData_(me);
+}
+function teamUnrequest(me, id) {
+  const x = crewMap_()[crewKey_(id, me.name)];
+  if (x && String(x.v[CR.REPLY]) === REPLIES.ask) crewSheet_().deleteRow(x.row);
+  return teamData_(me);
+}
+const TEAM_FNS = { teamData, teamRespond, teamClock, teamPhoto, teamPack, teamReport, teamRequest, teamUnrequest };
+
+/* ----- Dashboard side ----- */
+function teamForAdmin_() {
+  const crew = crewRows_().map(x => {
+    const v = x.v;
+    return { id: Number(v[CR.ID]), name: String(v[CR.NAME]), pay: num_(v[CR.PAY]), reply: String(v[CR.REPLY]),
+      replied: v[CR.REPLIED] instanceof Date ? fmtStamp_(v[CR.REPLIED]) : '', arrived: stamp_(v[CR.ARRIVED]), setup: stamp_(v[CR.SETUP]), done: stamp_(v[CR.DONE]),
+      photo: String(v[CR.PHOTO] || ''), prints: String(v[CR.PRINTS]), paper: String(v[CR.PAPER]), issues: String(v[CR.ISSUES]), restock: String(v[CR.RESTOCK]),
+      report: v[CR.REPORT] instanceof Date ? fmtStamp_(v[CR.REPORT]) : '', paid: v[CR.PAID] ? fmtDate_(v[CR.PAID]) : '' };
+  });
+  return { team: team_().map(m => ({ name: m.name, email: m.email, phone: m.phone, pay: m.pay, active: m.active, owner: isOwnerAddr_(m.email) })), crew };
+}
+// Add or change a worker. m: { name, email, phone, pay, active, isNew, welcome }. Names can't change once added.
+function adminTeamSave(m) {
+  guard_(); m = m || {};
+  const name = clip_(m.name, 60).replace(/,/g, ''), email = clip_(m.email, 200).toLowerCase(), phone = clip_(m.phone, 30);
+  const pay = Math.round(Number(m.pay) * 100) / 100;
+  if (!name) throw new Error('Enter a name');
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Check the email address');
+  if (!(pay >= 0) || pay > 5000) throw new Error('Enter a pay amount between $0 and $5,000');
+  return withLock_(() => {
+    const sh = teamSheet_(), all = team_(), hit = all.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (m.isNew && hit) throw new Error('There is already someone named ' + name);
+    if (email && all.some(x => x.email === email && x !== hit)) throw new Error('Someone else on the team has that email');
+    const row = [hit ? hit.name : name, email, txt_(phone), pay, m.active !== false, hit ? sh.getRange(hit.row, 6).getValue() : new Date()];
+    if (hit) sh.getRange(hit.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+    if (m.welcome && email && m.active !== false && !isOwnerAddr_(email)) sendMail_({ to: email, subject: 'Welcome to the Magic Mirror team',
+      preheader: 'Sign in to the team portal to see your events, pay and open shifts.',
+      htmlBody: eHead_('Team portal', `Welcome, ${esc_(row[0].split(' ')[0])}.`,
+        "This is where you'll see the events you're working: arrival times, addresses, packing lists and your pay. You can also pick up open shifts.") +
+        emailButton_(TEAM_URL, 'Open the team portal') +
+        eSmall_(`Sign in with this email address (${esc_(email)}). We'll send you a 6-digit code each time.`) });
+    return adminData();
+  });
+}
+// f: { pay } or { paid: true|false } for one worker on one event.
+function adminCrewSet(id, name, f) {
+  guard_(); f = f || {};
+  return withLock_(() => {
+    rowById_(id);
+    const x = crewRow_(id, name);
+    if (f.pay !== undefined) { const p = Math.round(Number(f.pay) * 100) / 100; if (!(p >= 0) || p > 5000) throw new Error('Enter a pay amount between $0 and $5,000'); crewSet_(x, CR.PAY, p); }
+    if (f.paid !== undefined) crewSet_(x, CR.PAID, f.paid ? new Date() : '');
+    return adminData();
+  });
+}
+// Mark several events paid for one worker at once (the Team tab's "Mark paid").
+function adminCrewPaid(name, ids) {
+  guard_();
+  return withLock_(() => { (Array.isArray(ids) ? ids : []).slice(0, 200).forEach(id => { const x = crewRow_(id, name); if (!x.v[CR.PAID]) crewSet_(x, CR.PAID, new Date()); }); return adminData(); });
+}
+// Approve or decline a request for an open event. Approving puts the worker on the Staff column as Confirmed.
+function adminShiftDecide(id, name, approve) {
+  guard_();
+  return withLock_(() => {
+    const sh = sheet_('Bookings'), row = rowById_(id), r = sh.getRange(row, 1, 1, NCOL).getValues()[0];
+    const x = crewMap_()[crewKey_(id, name)];
+    if (!x || String(x.v[CR.REPLY]) !== REPLIES.ask) throw new Error('That request is no longer waiting');
+    const m = member_(name), to = m && m.email && !isOwnerAddr_(m.email) ? m.email : '';
+    if (approve) {
+      const staff = staffOf_(r); if (staff.indexOf(name) === -1) staff.push(name);
+      sh.getRange(row, COL.STAFF).setValue(clip_(staff.join(', '), 100));
+      crewSet_(x, CR.REPLY, REPLIES.yes); crewSet_(x, CR.REPLIED, new Date());
+      // Anyone else who asked for the same event hears it was filled.
+      crewRows_().filter(y => Number(y.v[CR.ID]) === Number(id) && String(y.v[CR.REPLY]) === REPLIES.ask && y.v[CR.NAME] !== name)
+        .forEach(y => crewSheet_().getRange(y.row, CR.REPLY + 1).setValue(REPLIES.askNo));
+      if (to) sendMail_({ to, subject: `You're working ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`, preheader: staffPre_(r),
+        htmlBody: eHead_('Shift approved', `It's yours, ${esc_(name.split(' ')[0])}.`, 'Your request was approved. Everything you need is in the team portal.') +
+          staffFacts_(r, num_(x.v[CR.PAY])) + emailButton_(TEAM_URL, 'Open the team portal') });
+    } else {
+      crewSet_(x, CR.REPLY, REPLIES.askNo);
+      if (to) sendMail_({ to, subject: `Update on ${r[COL.EVNAME - 1]}, ${shortDay_(r[COL.DATE - 1])}`, preheader: 'This shift has been covered. Thanks for offering.',
+        htmlBody: eHead_('Open shift', 'This one is covered.', `Thanks for offering to work ${esc_(r[COL.EVNAME - 1])}. It has been covered, so keep an eye on the team portal for the next one.`) +
+          emailButton_(TEAM_URL, 'See open shifts') });
+    }
+    return adminData();
+  });
+}
+function staffFacts_(r, pay) {
+  const c = contactOf_(r);
+  return eFacts_([['Date', esc_(longDate_(r[COL.DATE - 1]))], ['Arrive', esc_(niceTime_(r[COL.ARRIVE - 1]) || fmtTime_(r[COL.ARRIVE - 1]))],
+    ['Event', `${esc_(fmtTime_(r[COL.START - 1]))} – ${esc_(fmtTime_(r[COL.END - 1]))}`], ['Venue', esc_([r[COL.VNAME - 1], r[COL.VADDR - 1]].filter(String).join(', '))],
+    ['Package', esc_(r[COL.PKG - 1])], ['Day-of contact', esc_([c.name, c.phone].filter(String).join(' · '))], ['Your pay', pay ? esc_(pmoney_(pay)) : ''],
+    ['Team notes', esc_(r[COL.TEAM_NOTES - 1] || '')], ['Booking', '#' + esc_(r[0])]]);
+}
+// The night before: each worker on the event (except you) gets the arrival time, address, parking and setup
+// notes, the day-of contact and a link to the packing list. Skipped for anyone who said they can't make it.
+function teamNightBefore_(r, add, crewMap) {
+  staffOf_(r).forEach(n => {
+    const m = member_(n); if (!m || !m.active || !m.email || isOwnerAddr_(m.email)) return;
+    const x = crewMap[crewKey_(r[0], n)];
+    if (x && String(x.v[CR.REPLY]) === REPLIES.no) return;
+    const at = niceTime_(r[COL.ARRIVE - 1]) || (niceTime_(r[COL.START - 1]) ? minTime_(timeMin_(niceTime_(r[COL.START - 1])) - 60) : '');
+    const addr = [r[COL.VADDR - 1], r[COL.VZIP - 1]].filter(String).join(' '), maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([r[COL.VNAME - 1], addr].filter(String).join(', '));
+    const notes = [r[COL.SETUP_NOTES - 1], r[COL.TEAM_NOTES - 1]].map(s => String(s || '').trim()).filter(String);
+    add(r, 'team:' + n, m.email, `Tomorrow: ${r[COL.EVNAME - 1]}, arrive ${at || 'early'}`,
+      eHead_('Tomorrow', `${esc_(n.split(' ')[0])}, you're on ${esc_(r[COL.EVNAME - 1])} tomorrow.`, at ? `Please arrive by <b>${esc_(at)}</b> to load in and set up.` : '') +
+      staffFacts_(r, x ? num_(x.v[CR.PAY]) : m.pay) +
+      (addr ? `<p style="margin:-8px 0 20px"><a href="${maps}" style="color:${BRAND.purple};font-weight:700">Get directions</a></p>` : '') +
+      (notes.length ? eSub_('Parking and setup notes') + eP_(notes.map(esc_).join('<br>')) : '') +
+      eSub_('Before you leave') + `<ul style="margin:0 0 20px;padding-left:20px">${packList_(r).map(i => `<li style="margin:0 0 6px">${esc_(i)}</li>`).join('')}</ul>` +
+      emailButton_(TEAM_URL, 'Open the event in the team portal') + eSmall_('Tick off the packing list and check in at the venue from the team portal.'),
+      { plainSubject: false, pre: `Arrive ${at ? 'by ' + at : 'early'} at ${r[COL.VNAME - 1] || addr}. Directions, contact and packing list inside.` });
+  });
 }

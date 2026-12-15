@@ -6,5 +6,6 @@ User-agent: *
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 Disallow: /app/
+Disallow: /team/
 
 Sitemap: https://www.magicmirrorrentalservices.com/sitemap.xml

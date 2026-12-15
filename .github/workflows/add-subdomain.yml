@@ -1,0 +1,37 @@
+name: Add a subdomain to the site (one-time)
+
+# Points <name>.magicmirrorrentalservices.com at the Pages site: a proxied CNAME plus a Pages custom domain.
+# functions/_middleware.js decides what each subdomain serves (app.* = Dashboard, team.* = team portal).
+# Safe to re-run: anything that already exists is left alone.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Subdomain, e.g. team'
+        required: true
+        default: team
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - name: DNS record and Pages custom domain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUB: ${{ inputs.name }}
+        run: |
+          set -uo pipefail
+          [[ "$SUB" =~ ^[a-z0-9-]{1,30}$ ]] || { echo "Bad subdomain"; exit 1; }
+          DOMAIN=magicmirrorrentalservices.com; PROJECT=magic-mirror-site; API=https://api.cloudflare.com/client/v4
+          FQDN="$SUB.$DOMAIN"
+          cf() { curl -sS -X "$1" "$API$2" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" ${3:+--data "$3"}; }
+          ZONE=$(cf GET "/zones?name=$DOMAIN" | jq -r '.result[0].id')
+          ex=$(cf GET "/zones/$ZONE/dns_records?name=$FQDN")
+          if [ "$(jq '.result | length' <<<"$ex")" -gt 0 ]; then echo "- DNS: $FQDN already has a record: $(jq -c '[.result[] | {type,content,proxied}]' <<<"$ex")" | tee -a "$GITHUB_STEP_SUMMARY"
+          else r=$(cf POST "/zones/$ZONE/dns_records" "{\"type\":\"CNAME\",\"name\":\"$FQDN\",\"content\":\"$PROJECT-gna.pages.dev\",\"ttl\":1,\"proxied\":true}")
+            echo "- DNS: added CNAME $FQDN -> $PROJECT-gna.pages.dev: $(jq -r .success <<<"$r") $(jq -c .errors <<<"$r")" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          r=$(cf GET "/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/domains/$FQDN")
+          if jq -e .success <<<"$r" >/dev/null; then echo "- Pages domain $FQDN: $(jq -r .result.status <<<"$r")" | tee -a "$GITHUB_STEP_SUMMARY"
+          else r=$(cf POST "/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/domains" "{\"name\":\"$FQDN\"}")
+            echo "- Pages domain $FQDN added: $(jq -r '.result.status // .errors' <<<"$r")" | tee -a "$GITHUB_STEP_SUMMARY"; fi

@@ -9,7 +9,7 @@
 //   TURNSTILE_SECRET      (secret)  from Cloudflare > Turnstile; checks are skipped until it is set
 //   BOOKING_API_URL       optional, overrides the Apps Script URL below
 const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbxhDac5Mxk2Q7a5mGAyA_N_vj-bxNKTG33sIv7THBLbF6DkzW5L6Hf4viE2ZVU8AI0/exec';
-const BOT_CHECKED = new Set(['book', 'portalCode', 'adminCode', 'adminLogin']);
+const BOT_CHECKED = new Set(['book', 'portalCode', 'adminCode', 'adminLogin', 'teamCode']);
 const MAX_BYTES = 700000;   // a drawn signature can be up to ~400 KB
 const UPLOAD_MAX_BYTES = 14500000;   // Dashboard file upload: one file up to 10 MB, base64 is a third bigger
 
@@ -22,7 +22,9 @@ export async function onRequestPost({ request, env }) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string') return json({ ok: false, error: 'Bad request' }, 400);
   // Only file uploads may be large: the Dashboard's (Apps Script checks the session token) and a client's
   // from their booking's Messages tab (Apps Script checks the booking key, type, size and rate).
-  const isUpload = (body.action === 'adminCall' && body.fn === 'adminUpload') || body.action === 'upload';
+  // The team portal's setup photo is the third kind (Apps Script checks the team session, type and size).
+  const isUpload = (body.action === 'adminCall' && body.fn === 'adminUpload') || body.action === 'upload' ||
+    (body.action === 'teamCall' && body.fn === 'teamPhoto');
   if (raw.length > MAX_BYTES && !isUpload) return json({ ok: false, error: 'Request too large' }, 413);
 
   const ip = request.headers.get('CF-Connecting-IP') || '';

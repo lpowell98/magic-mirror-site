@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PUB = ROOT / "public"
 SITE = "https://www.magicmirrorrentalservices.com"
-SKIP = {"app", "links"}   # dashboard and link-in-bio are noindex
+SKIP = {"app", "links", "team"}   # dashboard, link-in-bio and team portal are noindex
 # Order in the sitemap: main pages first, then anything new in alphabetical order.
 ORDER = ["", "about-us", "magic-mirror", "wedding-photo-booth", "corporate-photo-booth",
          "prom-and-campus-photo-booth", "birthday-photo-booth", "template-gallery", "pricing", "gallery", "faq",

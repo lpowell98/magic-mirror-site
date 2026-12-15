@@ -183,7 +183,8 @@ const waiting=()=>{ const s=new Set(); convos().forEach(c=>{ if(c.needs) s.add(c
 function draw(){
   $("loading").classList.add("hidden");
   const n=waiting().size; $("msgBadge").innerHTML=n?`<span class="badge" aria-label="${n} waiting">${n}</span>`:"";
-  ({overview:drawOverview,bookings:drawBookings,calendar:drawCal,messages:drawMessages,money:drawMoney,blocked:drawBlocked})[view]();
+  const tn=teamNeeds().length; $("teamBadge").innerHTML=tn?`<span class="badge" aria-label="${tn} waiting">${tn}</span>`:"";
+  ({overview:drawOverview,bookings:drawBookings,calendar:drawCal,messages:drawMessages,money:drawMoney,team:drawTeam,blocked:drawBlocked})[view]();
   show(view);
 }
 
@@ -439,8 +440,9 @@ function openBooking(id,keep,focus){
       <button type="button" class="x" id="dClose" aria-label="Close">×</button></div>
     <div class="f" style="margin-bottom:4px;gap:16px">
       <label>Status<select id="dStatus">${D.statuses.map(s=>`<option ${s===b.status?"selected":""}>${s}</option>`).join("")}</select></label>
-      <fieldset><legend>Staff</legend><div class="checks">${D.staff.map(s=>`<label><input type="checkbox" class="dStaff" value="${esc(s)}" ${staff.includes(s)?"checked":""}> ${esc(s)}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Staff</legend><div class="checks">${[...new Set(D.staff.concat(staff))].map(s=>`<label><input type="checkbox" class="dStaff" value="${esc(s)}" ${staff.includes(s)?"checked":""}> ${esc(s)}</label>`).join("")}</div></fieldset>
     </div>
+    ${crewHtml(b)}
     <div class="sec"><h3>Client & event</h3><dl>
       <dt>Client</dt><dd>${esc(b.fn+" "+b.ln)}</dd>
       <dt>Email</dt><dd><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></dd>
@@ -485,7 +487,7 @@ function openBooking(id,keep,focus){
         ${m.status==="Scheduled"?`<div class="acts"><button type="button" class="linkbtn" data-emresched="${m.row}">Preview or change time</button><button type="button" class="linkbtn" data-unsched="${m.row}">Cancel</button></div>`:""}</div>`).join("")}</div>`:""}</div>
     <div class="sec"><h3>Notes</h3>
       <div class="f"><label style="width:100%">Admin notes (only you)<textarea id="nAdmin" name="admin-notes">${esc(b.adminNotes)}</textarea></label>
-      <label style="width:100%">Team notes (included in staff emails)<textarea id="nTeam" name="team-notes">${esc(b.teamNotes)}</textarea></label>
+      <label style="width:100%">Team notes (shown to your team in their portal and emails)<textarea id="nTeam" name="team-notes">${esc(b.teamNotes)}</textarea></label>
       <button type="button" class="btn" id="nSave">Save notes</button></div></div>
     <div class="sec" id="msgs"><h3>Messages</h3>
       <div class="thread">${thread.map(x=>!isTalk(x)?`<div class="mnote">✉ ${esc(x.text)} · ${esc(x.at)}</div>`
@@ -533,6 +535,7 @@ function openBooking(id,keep,focus){
   document.querySelectorAll(".dStaff").forEach(c=>c.onchange=()=>busy(c,async()=>{
     const v=[...document.querySelectorAll(".dStaff:checked")].map(x=>x.value).join(", ");
     setData(await run("adminUpdate",id,{staff:v})); toast(v?"Staff: "+v:"Staff cleared"); }));
+  wireCrew(b,busy);
   $("bInvoice").onclick=async e=>{ const btn=e.currentTarget, was=btn.textContent; btn.disabled=true; btn.textContent="Preparing PDF…";
     try{ const r=await run("adminInvoicePdf",id);
       const bin=atob(r.pdf), bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
@@ -715,6 +718,82 @@ function restore(){ const p=new URLSearchParams(location.search); const v=p.get(
 $("scrim").onclick=closeDrawer;
 $("newBooking").onclick=openNewBooking;
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(cur) closeDrawer(); menu(false); } });
+
+/* ---------- team ----------
+   D.team: people on the Team tab. D.crew: one row per worker per event (pay, reply, clock times, report, paid).
+   A worker on a booking's Staff list with no crew row yet is "Waiting" at their usual pay. */
+const member=n=>(D.team||[]).find(m=>m.name===n);
+const staffNames=b=>String(b.staff||"").split(",").map(s=>s.trim()).filter(Boolean);
+function crewOf(b,n){ const x=(D.crew||[]).find(c=>c.id===b.id&&c.name===n); if(x) return x; const m=member(n);
+  return {id:b.id,name:n,pay:m?m.pay:0,reply:m&&m.owner?"Confirmed":"Waiting",arrived:"",setup:"",done:"",photo:"",report:"",paid:"",virtual:true}; }
+const replyPill=r=>`<span class="pill ${r==="Can't make it"||r==="Request declined"?"r-no":"r-"+esc(r)}">${esc(r)}</span>`;
+// Shift requests waiting on you, and upcoming events someone turned down.
+function teamNeeds(){
+  if(!D.crew) return [];
+  const out=[];
+  D.crew.forEach(c=>{ const b=byId(c.id); if(!b||!live(b)||key(b.date)<today()) return;
+    if(c.reply==="Requested"&&!staffNames(b).length) out.push({kind:"ask",b,c});
+    if(c.reply==="Can't make it"&&staffNames(b).includes(c.name)) out.push({kind:"no",b,c}); });
+  return out.sort((x,y)=>key(x.b.date)-key(y.b.date));
+}
+// Events that have happened (or were marked done) and aren't paid yet, per worker. You (the owner) are left out.
+function payOwed(){
+  const by={};
+  D.bookings.filter(b=>live(b)&&key(b.date)<=today()).forEach(b=>staffNames(b).forEach(n=>{ const m=member(n); if(!m||m.owner) return;
+    const c=crewOf(b,n); if(c.reply==="Can't make it"||c.paid||!(c.pay>0)) return; if(key(b.date)===today()&&!c.done) return;
+    (by[n]=by[n]||[]).push({b,c}); }));
+  return by;
+}
+function crewHtml(b){
+  const names=staffNames(b); if(!names.length||!D.crew) return "";
+  return `<div class="sec"><h3>Team on this event</h3><div class="crew">${names.map(n=>{ const c=crewOf(b,n), m=member(n);
+    const times=[c.arrived&&"arrived "+c.arrived,c.setup&&"set up "+c.setup,c.done&&"done "+c.done].filter(Boolean).join(" · ");
+    return `<div class="cm"><b>${esc(n)}</b>${replyPill(c.reply)}${m&&m.owner?"":`<label style="display:flex;gap:6px;align-items:center">Pay $<input type="number" min="0" max="5000" step="1" class="crPay" data-n="${esc(n)}" value="${c.pay}"></label>
+      ${c.paid?`<small>Paid ${esc(c.paid)}</small> <button type="button" class="qa crPaid" data-n="${esc(n)}" data-v="0">Undo paid</button>`:key(b.date)<today()||c.done?`<button type="button" class="qa crPaid" data-n="${esc(n)}" data-v="1">Mark paid</button>`:""}`}
+      ${times?`<small>${esc(times)}</small>`:""}${c.photo?`<a href="https://drive.google.com/file/d/${encodeURIComponent(c.photo)}/view" target="_blank" rel="noopener">Setup photo</a>`:""}
+      ${c.report?`<small style="flex-basis:100%">Report (${esc(c.report)}): ${esc(c.prints||"?")} prints, paper left: ${esc(c.paper||"?")}${c.issues?". Issues: "+esc(c.issues):""}${c.restock?". Restock: "+esc(c.restock):""}</small>`:""}</div>`; }).join("")}</div>
+    <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:13px">Pay saves when you leave the box. Workers see their pay, the event details, the packing list and your team notes. They never see prices or what the client paid.</p></div>`;
+}
+function wireCrew(b,busy){
+  document.querySelectorAll(".crPay").forEach(i=>i.onchange=()=>busy(i,async()=>{ setData(await run("adminCrewSet",b.id,i.dataset.n,{pay:i.value})); toast(`${i.dataset.n}: pay ${money(Number(i.value))}`); }));
+  document.querySelectorAll(".crPaid").forEach(x=>x.onclick=()=>busy(x,async()=>{ setData(await run("adminCrewSet",b.id,x.dataset.n,{paid:x.dataset.v==="1"})); toast(x.dataset.v==="1"?"Marked paid":"Paid removed"); }));
+}
+let tEditing="";
+function drawTeam(){
+  if(!D.team){ $("tPeople").innerHTML=`<div class="empty">The team needs the latest Google Script version.</div>`; return; }
+  const need=teamNeeds(); $("tNeedCount").textContent=need.length?`(${need.length})`:"";
+  $("tNeed").innerHTML=need.map(x=>rowHtml(x.b,x.kind==="ask"?`${x.c.name} asked to work this (open shift) · pay ${money(x.c.pay)}`:`${x.c.name} can't make it. Pick someone else.`,{
+    soon:inDays(daysTo(x.b)),pill:false,actions:x.kind==="ask"?`<button type="button" class="qa go" data-ok="${x.b.id}" data-n="${esc(x.c.name)}">Approve</button><button type="button" class="qa" data-dec="${x.b.id}" data-n="${esc(x.c.name)}">Decline</button>`:""})).join("")
+    ||`<div class="empty">Nothing waiting. Shift requests and "can't make it" replies show here.</div>`;
+  const owed=payOwed(), names=Object.keys(owed).sort();
+  $("tOwed").innerHTML=names.map(n=>{ const l=owed[n], sum=l.reduce((s,x)=>s+x.c.pay,0);
+    return `<div class="row"><div class="rowmain" style="cursor:default"><span class="what"><b>${esc(n)} · ${money(sum)}</b><small>${l.map(x=>`${esc(pretty(x.b.date).replace(/, \d{4}$/,""))} ${esc(x.b.evName)} ${money(x.c.pay)}`).join(" · ")}</small></span></div>
+      <div class="side"><button type="button" class="qa go" data-paid="${esc(n)}">Mark paid</button></div></div>`; }).join("")||`<div class="empty">Nobody is owed anything.</div>`;
+  const reps=(D.crew||[]).filter(c=>c.report&&byId(c.id)).sort((a,c)=>key(byId(c.id).date)-key(byId(a.id).date)).slice(0,12);
+  $("tReports").innerHTML=reps.map(c=>rowHtml(byId(c.id),`${c.name}: ${c.prints||"?"} prints · paper left: ${c.paper||"?"}${c.issues?" · Issues: "+c.issues:""}${c.restock?" · Restock: "+c.restock:""}`,{pill:false,
+    tags:c.issues||c.restock?`<span class="tags">${c.issues?`<span class="tag hot">Issue</span>`:""}${c.restock?`<span class="tag">Restock</span>`:""}</span>`:""})).join("")||`<div class="empty">No reports yet. Workers send one after each event.</div>`;
+  const up=m=>D.bookings.filter(b=>live(b)&&key(b.date)>=today()&&staffNames(b).includes(m.name)).length;
+  $("tPeople").innerHTML=D.team.map(m=>`<div class="row"><div class="rowmain" style="cursor:default"><span class="what"><b>${esc(m.name)}${m.owner?" (you)":""}</b>
+    <small>${esc([m.email||"No email, so they can't sign in",m.phone,"Pay "+money(m.pay)+" per event",up(m)+" upcoming"].filter(Boolean).join(" · "))}</small>
+    ${m.active?"":`<span class="tags"><span class="tag">Not active</span></span>`}</span></div>
+    <div class="side"><button type="button" class="qa" data-edit="${esc(m.name)}">Edit</button></div></div>`).join("");
+  bindRows($("tNeed")); bindRows($("tReports"));
+  $("tNeed").querySelectorAll("[data-ok],[data-dec]").forEach(btn=>btn.onclick=async e=>{ e.stopPropagation(); const ok=!!btn.dataset.ok, id=Number(btn.dataset.ok||btn.dataset.dec);
+    if(!ok&&!confirm(`Decline ${btn.dataset.n}'s request? They'll get a short email saying it's covered.`)) return;
+    btn.disabled=true; try{ setData(await run("adminShiftDecide",id,btn.dataset.n,ok)); toast(ok?`${btn.dataset.n} is on #${id}`:"Request declined"); }catch(err){ fail(err); btn.disabled=false; } });
+  $("tOwed").querySelectorAll("[data-paid]").forEach(btn=>btn.onclick=async()=>{ const n=btn.dataset.paid, l=owed[n], sum=l.reduce((s,x)=>s+x.c.pay,0);
+    if(!confirm(`Mark ${money(sum)} for ${l.length} event${l.length===1?"":"s"} paid to ${n}? This only records it: pay them yourself.`)) return;
+    btn.disabled=true; try{ setData(await run("adminCrewPaid",n,l.map(x=>x.b.id))); toast(`${n} marked paid`); }catch(err){ fail(err); btn.disabled=false; } });
+  $("tPeople").querySelectorAll("[data-edit]").forEach(btn=>btn.onclick=()=>{ const m=member(btn.dataset.edit); tEditing=m.name;
+    $("tName").value=m.name; $("tName").readOnly=true; $("tEmail").value=m.email; $("tPhone").value=m.phone; $("tPay").value=m.pay; $("tActive").checked=m.active; $("tWelcome").checked=false;
+    $("tSave").textContent="Save changes"; $("tCancel").classList.remove("hidden"); $("tForm").scrollIntoView({behavior:"smooth",block:"center"}); $("tEmail").focus({preventScroll:true}); });
+}
+function tReset(){ tEditing=""; $("tForm").reset(); $("tName").readOnly=false; $("tSave").textContent="Add person"; $("tCancel").classList.add("hidden"); }
+$("tCancel").onclick=tReset;
+$("tForm").onsubmit=async e=>{ e.preventDefault(); $("tSave").disabled=true;
+  try{ setData(await run("adminTeamSave",{name:$("tName").value,email:$("tEmail").value,phone:$("tPhone").value,pay:$("tPay").value,active:$("tActive").checked,welcome:$("tWelcome").checked,isNew:!tEditing}));
+    toast(tEditing?"Saved":`${$("tName").value.trim()} added`+($("tWelcome").checked&&$("tEmail").value?" and emailed":"")); tReset(); }
+  catch(err){ fail(err); } $("tSave").disabled=false; };
 
 load();
 

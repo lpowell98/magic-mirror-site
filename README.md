@@ -78,12 +78,13 @@ BoothBook is retired. Bookings, payments and the owner dashboard all run on our 
 |---|---|
 | `www.magicmirrorrentalservices.com/booking/` and `booking.magicmirrorrentalservices.com` | Client booking page and portal (`public/booking/`) |
 | `app.magicmirrorrentalservices.com` | Owner dashboard (`public/app/`, not indexed) |
+| `team.magicmirrorrentalservices.com` | Team portal for event workers (`public/team/`, not indexed) |
 
-`functions/_middleware.js` serves `/booking/` at the root of `booking.*` and `/app/` at the root of `app.*`. `/book-now` redirects to `/booking/`.
+`functions/_middleware.js` serves `/booking/` at the root of `booking.*`, `/app/` at the root of `app.*` and `/team/` at the root of `team.*`. A new subdomain needs a DNS record and a Pages custom domain: run the "Add a subdomain to the site" workflow. `/book-now` redirects to `/booking/`.
 
 ### Back end
 
-- Google Sheet "MMRS Bookings" with tabs Bookings, Blocked Dates, Messages, Payments, Automation Log.
+- Google Sheet "MMRS Bookings" with tabs Bookings, Blocked Dates, Messages, Payments, Automation Log, Team (workers, made on first use) and Event Team (one row per worker per event: pay, reply, check-in times, setup photo, report, paid).
 - `apps-script/Code.gs` is the sheet's bound Apps Script (Extensions > Apps Script). New booking IDs continue after `CONFIG.FIRST_ID` (150).
 - One deployment serves both pages: Web app, Execute as **Me**, access **Anyone**.
 - The pages never call Apps Script directly. They post to `/api/booking` (`functions/api/booking.js`), which checks Turnstile, adds the visitor's IP and browser plus a shared secret, and forwards to the Apps Script URL.

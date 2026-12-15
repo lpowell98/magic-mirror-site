@@ -98,6 +98,11 @@ button.stat:hover{background:var(--surface2)}
 .qa:hover{background:var(--purple-deep);color:var(--accent)}
 .qa.go{background:var(--accent);color:#1a1420}.qa.go:hover{background:var(--accent-hover);color:#1a1420}
 .qa:disabled{opacity:.5;cursor:default}
+.crew{display:grid;gap:8px;margin-top:10px}
+.crew .cm{background:var(--bg);padding:10px 12px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px}
+.crew .cm b{min-width:110px}.crew .cm small{color:var(--muted)}
+.crew .cm input{width:90px}
+.r-Waiting,.r-Requested{background:var(--s-un-bg);color:var(--s-un)}.r-Confirmed{background:var(--s-co-bg);color:var(--s-co)}.r-no{background:var(--s-ca-bg);color:var(--s-ca)}
 
 /* filters + table */
 .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
@@ -326,7 +331,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
   .brand img{height:38px}.brand span{font-size:12px}
   #refresh .lbl{display:none}
   .hbtn{padding:10px 12px}
-  nav{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#000;border-top:1px solid #2a1f2e;padding:4px 4px calc(4px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#000;border-top:1px solid #2a1f2e;padding:4px 2px calc(4px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
   nav button{flex-direction:column;gap:3px;padding:7px 2px 6px;font-size:11px;box-shadow:inset 0 3px 0 transparent;justify-content:center}
   nav button[aria-selected=true]{box-shadow:inset 0 3px 0 var(--accent)}
   nav button svg{display:block;width:22px;height:22px}
@@ -375,6 +380,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
         <button type="button" role="menuitem" data-v="money" data-m="budget">Operational Budget</button>
       </div>
     </div>
+    <button role="tab" data-v="team" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.3 2.5 3.8 5.5"/></svg><span>Team</span><span id="teamBadge"></span></button>
     <button role="tab" data-v="blocked" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg><span>Blocked</span></button>
   </nav>
   <div class="spacer"></div>
@@ -503,6 +509,27 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
     </div>
   </section>
 
+  <section id="v-team" class="hidden">
+    <h1>Team</h1>
+    <p class="lead">The people who work your events. They sign in at <a href="https://team.magicmirrorrentalservices.com/" target="_blank" rel="noopener">team.magicmirrorrentalservices.com</a> to see their events, confirm them, check in, send a report and pick up open shifts.</p>
+    <div class="grid2" style="margin-bottom:18px">
+      <div class="card"><h2>Needs you <span class="count" id="tNeedCount"></span></h2><div class="list" id="tNeed"></div></div>
+      <div class="card"><h2>Pay owed</h2><div class="list" id="tOwed"></div></div>
+    </div>
+    <div class="card" style="margin-bottom:18px"><h2>Event reports</h2><div class="list" id="tReports"></div></div>
+    <div class="card"><h2>People</h2><div class="list" id="tPeople"></div>
+      <form class="f" id="tForm" style="margin-top:16px">
+        <label style="flex:1 1 160px">Name<input type="text" id="tName" name="team-name" autocomplete="off" maxlength="60" required style="width:100%"></label>
+        <label style="flex:1 1 200px">Email<input type="email" id="tEmail" name="team-email" autocomplete="off" spellcheck="false" maxlength="200" style="width:100%"></label>
+        <label style="flex:1 1 130px">Phone<input type="tel" id="tPhone" name="team-phone" autocomplete="off" maxlength="30" style="width:100%"></label>
+        <label style="flex:0 1 120px">Pay per event<input type="number" id="tPay" name="team-pay" min="0" max="5000" step="1" inputmode="decimal" required style="width:100%"></label>
+        <label class="inline" style="flex:1 1 100%;display:flex;flex-direction:row;justify-content:flex-start;text-align:left;gap:8px;align-items:center"><input type="checkbox" id="tActive" checked> Active (can sign in and be put on events)</label>
+        <label class="inline" style="flex:1 1 100%;display:flex;flex-direction:row;justify-content:flex-start;text-align:left;gap:8px;align-items:center"><input type="checkbox" id="tWelcome" checked> Email them a welcome with the team portal link</label>
+        <button class="btn" type="submit" id="tSave">Add person</button>
+        <button class="btn ghost hidden" type="button" id="tCancel">Cancel</button>
+      </form></div>
+  </section>
+
   <section id="v-blocked" class="hidden">
     <h1>Blocked dates</h1>
     <p class="lead">Clients can't book these dates. Booked dates are blocked automatically.</p>
@@ -583,7 +610,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/app/app.js?v=12" defer></script>
+<script src="/app/app.js?v=13" defer></script>
 <script src="/app/budget.js?v=3" defer></script>
 </body>
 </html>

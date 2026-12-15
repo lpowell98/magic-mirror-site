@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team | Magic Mirror Rental Services</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/images/brand/favicon.ico">
+<link rel="apple-touch-icon" href="/images/brand/apple-touch-icon.png">
+<link rel="preconnect" href="https://challenges.cloudflare.com">
+<style>
+@font-face{font-family:Montserrat;src:url(/assets/fonts/montserrat-latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--bg:#0e0b11;--surface:#1a1420;--surface2:#251c2d;--line:#33283d;--accent:#fba924;--accent-hover:#f4ca3e;--purple:#6e266c;--purple-light:#884c9e;--ink:#f3f1ee;--muted:#c4bacb;--ok:#3fb27f;--bad:#e5484d;
+  --s-un-bg:#4a3a12;--s-un:#ffd27a;--s-co-bg:#123a2a;--s-co:#7be0b0;--s-dn-bg:#2a2a35;--s-dn:#bdb6c6;--s-ca-bg:#3d1517;--s-ca:#ff9a9d}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Montserrat,system-ui,sans-serif;min-height:100vh;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+a{color:var(--accent)}
+button,input,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+header{position:sticky;top:0;z-index:5;background:#000;border-bottom:2px solid var(--accent);display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px);padding-top:calc(10px + env(safe-area-inset-top))}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.brand img{height:36px;width:auto;display:block}
+.brand span{font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+header .sp{flex:1}
+header .hi{font-size:13px;color:var(--muted)}
+main{max-width:640px;margin:0 auto;padding:18px 16px 30px}
+h1{font-size:24px;line-height:1.2;margin:4px 0 6px;font-weight:800}
+h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:26px 0 10px;font-weight:800}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px 16px;margin-bottom:12px}
+a.card{display:block;text-decoration:none;color:inherit}
+a.card:hover,a.card:focus-visible{border-color:var(--purple-light)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.date{font-size:12px;color:var(--accent);font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.t{font-weight:700;font-size:17px;margin:3px 0 2px}
+.m{font-size:13px;color:var(--muted);line-height:1.6}
+.pill{font-size:11px;padding:3px 10px;border-radius:99px;font-weight:700;white-space:nowrap;background:var(--s-dn-bg);color:var(--s-dn)}
+.pill.yes{background:var(--s-co-bg);color:var(--s-co)}.pill.wait{background:var(--s-un-bg);color:var(--s-un)}.pill.no{background:var(--s-ca-bg);color:var(--s-ca)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:10px;background:var(--accent);color:#1a1100;font-weight:700;padding:12px 16px;cursor:pointer;text-decoration:none;min-height:44px}
+.btn:hover{background:var(--accent-hover)}
+.btn.ghost{background:var(--surface2);color:var(--ink);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--purple-light)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.wide{width:100%}
+.two{display:flex;gap:8px;margin-top:12px}.two>*{flex:1}
+input,textarea{width:100%;padding:12px 13px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:16px}
+input:focus,textarea:focus,.btn:focus-visible,a:focus-visible,.chk input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+textarea{min-height:76px;resize:vertical}
+label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+.login{max-width:420px;margin:7vh auto 0}
+.login form{display:grid;gap:10px}
+.msg{min-height:22px;font-size:14px;color:var(--s-un);margin-top:10px}
+dl.kv{display:grid;grid-template-columns:112px 1fr;gap:9px 12px;margin:14px 0 16px;font-size:14.5px}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;overflow-wrap:anywhere}
+.note{background:var(--surface2);border-left:3px solid var(--accent);padding:11px 13px;border-radius:8px;font-size:14px;margin-bottom:10px;white-space:pre-wrap}
+.step{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.step b.ok{color:var(--s-co)}
+.chk{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer;font-size:14.5px}
+.chk input{position:absolute;opacity:0;width:1px;height:1px}
+.chk span{width:22px;height:22px;flex:0 0 22px;border-radius:6px;border:2px solid var(--line);display:grid;place-items:center}
+.chk input:checked+span{background:var(--ok);border-color:var(--ok)}
+.chk input:checked+span::after{content:"";width:6px;height:11px;border:solid #0e0b11;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.big{font-size:34px;font-weight:800;color:var(--accent);line-height:1.1}
+.back{display:inline-block;margin:0 0 10px;font-size:14px;text-decoration:none}
+.tabs{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;background:#000;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;background:none;border:0;padding:13px 4px 12px;font-size:12px;color:var(--muted);cursor:pointer;font-weight:600}
+.tabs button[aria-selected=true]{color:var(--accent);font-weight:800;box-shadow:inset 0 2px 0 var(--accent)}
+.empty{color:var(--muted);font-size:14px;padding:14px 16px;border:1px dashed var(--line);border-radius:14px}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--surface2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
+.photo{display:flex;gap:10px;align-items:center;margin:12px 0}
+.loading{color:var(--muted);text-align:center;padding:40px 0}
+@media (min-width:700px){.tabs{position:sticky;top:58px;bottom:auto;max-width:640px;margin:0 auto;background:transparent;border:0;border-bottom:1px solid var(--line);padding:0}
+  body{padding-bottom:0}.toast{bottom:24px}}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="./" aria-label="Team portal home"><img src="/images/brand/logo-sm.webp" alt="Magic Mirror Rental Services" width="59" height="36"><span>Team</span></a>
+  <div class="sp"></div><span class="hi" id="hi"></span>
+</header>
+<nav class="tabs hidden" id="tabs" aria-label="Sections">
+  <button type="button" data-v="events" aria-selected="true">My events</button>
+  <button type="button" data-v="open" aria-selected="false">Open shifts</button>
+  <button type="button" data-v="pay" aria-selected="false">Pay</button>
+  <button type="button" data-v="account" aria-selected="false">Account</button>
+</nav>
+<main>
+  <section id="v-login" class="hidden">
+    <div class="login">
+      <h1>Team sign in</h1>
+      <p class="muted" id="lIntro">Enter the email address Magic Mirror added you with. We'll email you a 6-digit code.</p>
+      <form id="emailForm">
+        <label class="f" for="lEmail" style="margin:0">Email</label>
+        <input type="email" id="lEmail" name="email" autocomplete="email" spellcheck="false" required>
+        <button class="btn" type="submit">Email me a code</button>
+      </form>
+      <form id="codeForm" class="hidden">
+        <label class="f" for="lCode" style="margin:0">6-digit code</label>
+        <input type="text" id="lCode" name="one-time-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required style="font-size:22px;letter-spacing:6px">
+        <button class="btn" type="submit">Sign in</button>
+        <button class="btn ghost" type="button" id="backBtn">Use a different email</button>
+      </form>
+      <div class="ts-box" id="tsLogin" style="margin-top:12px"></div>
+      <p class="msg" id="lMsg" role="status" aria-live="polite"></p>
+      <p class="muted small" style="margin-top:18px">Only people on the Magic Mirror team can sign in. Booked an event with us? Use your <a href="https://www.magicmirrorrentalservices.com/booking/">booking page</a> instead.</p>
+    </div>
+  </section>
+  <div class="loading hidden" id="loading">Loading your events…</div>
+  <section id="v-events" class="hidden"></section>
+  <section id="v-open" class="hidden"></section>
+  <section id="v-pay" class="hidden"></section>
+  <section id="v-account" class="hidden"></section>
+  <section id="v-event" class="hidden"></section>
+</main>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script src="/assets/js/turnstile.js?v=1" defer></script>
+<script src="/team/team.js?v=1" defer></script>
+</body>
+</html>
