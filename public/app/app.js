@@ -88,7 +88,19 @@ $("codeForm").onsubmit=async e=>{ e.preventDefault(); const btn=e.target.querySe
     else $("lMsg").textContent=r.error;
   }catch(err){ $("lMsg").textContent="Couldn't reach the booking system. Try again."; } btn.disabled=false; };
 $("backBtn").onclick=()=>{ $("codeForm").classList.add("hidden"); $("pwForm").classList.remove("hidden"); $("lMsg").textContent=""; $("lEmail").focus(); };
-function setData(d){ D=d; cacheData(d); draw(); if(cur) openBooking(cur, true); }
+function setData(d){ D=d; cacheData(d); draw(); if(cur){ const p=pending(); openBooking(cur, true); restorePending(p); } }
+// Unsaved choices in the open booking (status, staff, pay) survive a refresh of the data.
+function pending(){
+  const p={};
+  if($("dDirty")&&$("dDirty").textContent){ p.status=$("dStatus").value; p.staff=[...document.querySelectorAll(".dStaff:checked")].map(x=>x.value); }
+  if($("crDirty")&&$("crDirty").textContent){ p.pay={}; document.querySelectorAll(".crPay").forEach(i=>{ if(Number(i.value)!==Number(i.defaultValue)) p.pay[i.dataset.n]=i.value; }); }
+  return p;
+}
+function restorePending(p){
+  if(p.status!==undefined&&$("dStatus")){ $("dStatus").value=p.status; document.querySelectorAll(".dStaff").forEach(c=>c.checked=p.staff.includes(c.value)); $("dStatus").onchange(); }
+  if(p.pay){ let any; document.querySelectorAll(".crPay").forEach(i=>{ if(p.pay[i.dataset.n]!==undefined){ i.value=p.pay[i.dataset.n]; any=i; } }); if(any) any.oninput(); }
+}
+const unsavedDrawer=()=>!!(($("dDirty")&&$("dDirty").textContent)||($("crDirty")&&$("crDirty").textContent));
 
 /* ---------- account menu ---------- */
 function menu(open){ $("acctMenu").classList.toggle("hidden",!open); $("acctBtn").setAttribute("aria-expanded",String(open)); }
@@ -451,6 +463,7 @@ function openBooking(id,keep,focus){
     <div class="f" style="margin-bottom:4px;gap:16px">
       <label>Status<select id="dStatus">${D.statuses.map(s=>`<option ${s===b.status?"selected":""}>${s}</option>`).join("")}</select></label>
       <fieldset><legend>Staff</legend><div class="checks">${[...new Set(D.staff.concat(staff))].map(s=>`<label><input type="checkbox" class="dStaff" value="${esc(s)}" ${staff.includes(s)?"checked":""}> ${esc(s)}</label>`).join("")}</div></fieldset>
+      <div class="savebar"><button type="button" class="btn" id="dSave" disabled>Save</button><span class="unsaved" id="dDirty"></span></div>
     </div>
     ${crewHtml(b)}
     <div class="sec"><h3>Client & event</h3><dl>
@@ -541,10 +554,18 @@ function openBooking(id,keep,focus){
   if($("bPay")) $("bPay").onclick=()=>{ $("pays").scrollIntoView({behavior:"smooth"}); $("pAmt").focus({preventScroll:true}); };
   if(D.prices) wireEdit(b,busy);
   $("bReply").onclick=()=>{ $("msgs").scrollIntoView({behavior:"smooth"}); $("rText").focus({preventScroll:true}); };
-  $("dStatus").onchange=e=>{ if(e.target.value==="Cancelled"&&!confirm(`Cancel booking #${id}? The date ${b.date} will open up for new bookings.`)){ e.target.value=b.status; return; } busy(e.target,async()=>{ setData(await run("adminUpdate",id,{status:e.target.value})); toast("Status: "+e.target.value); }); };
-  document.querySelectorAll(".dStaff").forEach(c=>c.onchange=()=>busy(c,async()=>{
-    const v=[...document.querySelectorAll(".dStaff:checked")].map(x=>x.value).join(", ");
-    setData(await run("adminUpdate",id,{staff:v})); toast(v?"Staff: "+v:"Staff cleared"); }));
+  // Status and Staff save together with one Save button (no autosave on every click).
+  const staffNow=()=>[...document.querySelectorAll(".dStaff:checked")].map(x=>x.value).join(", ");
+  const staffWas=staff.join(", ");
+  const dDirty=()=>{ const ch=[]; if($("dStatus").value!==b.status) ch.push("status"); if(staffNow()!==staffWas) ch.push("staff");
+    $("dSave").disabled=!ch.length; $("dDirty").textContent=ch.length?"Not saved yet":""; return ch.length; };
+  $("dStatus").onchange=dDirty; document.querySelectorAll(".dStaff").forEach(c=>c.onchange=dDirty);
+  $("dSave").onclick=e=>{ const st=$("dStatus").value, v=staffNow(), f={};
+    if(st!==b.status){ if(st==="Cancelled"&&!confirm(`Cancel booking #${id}? The date ${b.date} will open up for new bookings.`)) return; f.status=st; }
+    if(v!==staffWas) f.staff=v;
+    const btn=e.currentTarget; btn.textContent="Saving…"; $("dDirty").textContent="";
+    busy(btn,async()=>{ try{ setData(await run("adminUpdate",id,f)); toast("Saved"+(f.status?" · "+f.status:"")+(f.staff!==undefined?(v?" · staff: "+v:" · staff cleared"):"")); }
+      finally{ if(document.body.contains(btn)){ btn.textContent="Save"; dDirty(); } } }); };
   wireCrew(b,busy);
   $("bInvoice").onclick=async e=>{ const btn=e.currentTarget, was=btn.textContent; btn.disabled=true; btn.textContent="Preparing PDF…";
     try{ const r=await run("adminInvoicePdf",id);
@@ -718,7 +739,7 @@ function openNewBooking(){
 }
 // A time shown in the business time zone, e.g. "Thu, Dec 3, 9:00 AM ET"
 const etTime=ms=>new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(ms))+" ET";
-function closeDrawer(){ cur=null; $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); document.body.style.overflow="";
+function closeDrawer(){ if(cur&&unsavedDrawer()&&!confirm("You have changes you haven't saved. Close without saving?")) return; cur=null; $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); document.body.style.overflow="";
   document.querySelector("header").inert=false; document.querySelector("main").inert=false; saveState();
   if(opener&&document.contains(opener)) opener.focus(); opener=null; }
 
@@ -762,10 +783,17 @@ function crewHtml(b){
       ${c.paid?`<small>Paid ${esc(c.paid)}</small> <button type="button" class="qa crPaid" data-n="${esc(n)}" data-v="0">Undo paid</button>`:key(b.date)<today()||c.done?`<button type="button" class="qa crPaid" data-n="${esc(n)}" data-v="1">Mark paid</button>`:""}`}
       ${times?`<small>${esc(times)}</small>`:""}${c.photo?`<a href="https://drive.google.com/file/d/${encodeURIComponent(c.photo)}/view" target="_blank" rel="noopener">Setup photo</a>`:""}
       ${c.report?`<small style="flex-basis:100%">Report (${esc(c.report)}): ${esc(c.prints||"?")} prints, paper left: ${esc(c.paper||"?")}${c.issues?". Issues: "+esc(c.issues):""}${c.restock?". Restock: "+esc(c.restock):""}</small>`:""}</div>`; }).join("")}</div>
-    <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:13px">Pay saves when you leave the box. Workers see their pay, the event details, the packing list and your team notes. They never see prices or what the client paid.</p></div>`;
+    <div class="savebar"><button type="button" class="btn" id="crSave" disabled>Save pay</button><span class="unsaved" id="crDirty"></span></div>
+    <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:13px">Change pay, then tap Save pay. Workers see their pay, the event details, the packing list and your team notes. They never see prices or what the client paid.</p></div>`;
 }
 function wireCrew(b,busy){
-  document.querySelectorAll(".crPay").forEach(i=>i.onchange=()=>busy(i,async()=>{ setData(await run("adminCrewSet",b.id,i.dataset.n,{pay:i.value})); toast(`${i.dataset.n}: pay ${money(Number(i.value))}`); }));
+  const pays=[...document.querySelectorAll(".crPay")], changed=()=>pays.filter(i=>Number(i.value)!==Number(i.defaultValue));
+  const crDirty=()=>{ if(!$("crSave")) return; const n=changed().length; $("crSave").disabled=!n; $("crDirty").textContent=n?"Not saved yet":""; };
+  pays.forEach(i=>i.oninput=crDirty);
+  if($("crSave")) $("crSave").onclick=e=>{ const btn=e.currentTarget, list=changed(); if(!list.length) return; btn.textContent="Saving…"; $("crDirty").textContent="";
+    busy(btn,async()=>{ try{ let d; for(const i of list) d=await run("adminCrewSet",b.id,i.dataset.n,{pay:i.value}); setData(d);
+      toast(list.map(i=>`${i.dataset.n}: ${money(Number(i.value))}`).join(" · ")); }
+      finally{ if(document.body.contains(btn)){ btn.textContent="Save pay"; crDirty(); } } }); };
   document.querySelectorAll(".crPaid").forEach(x=>x.onclick=()=>busy(x,async()=>{ setData(await run("adminCrewSet",b.id,x.dataset.n,{paid:x.dataset.v==="1"})); toast(x.dataset.v==="1"?"Marked paid":"Paid removed"); }));
 }
 let tEditing="";

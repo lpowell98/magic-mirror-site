@@ -176,6 +176,7 @@ details.tbl{margin-top:16px}details.tbl summary{cursor:pointer;color:var(--muted
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20}
 #drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100vw);background:var(--surface);box-shadow:-24px 0 48px rgba(0,0,0,.45);z-index:21;display:flex;flex-direction:column;border-left:3px solid var(--purple)}
 .dscroll{flex:1;overflow:auto;padding:22px 24px 30px;overscroll-behavior:contain}
+.savebar{display:flex;align-items:center;gap:12px;flex-basis:100%}.savebar .btn:disabled{opacity:.45;cursor:default}.unsaved{color:var(--accent);font-size:13px;font-weight:700}
 .dbar{display:flex;gap:8px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));background:#000;border-top:1px solid var(--line);flex-wrap:wrap}
 .dbar .btn{flex:1 1 auto;padding:11px 12px}
 .dh{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
@@ -611,7 +612,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/app/app.js?v=14" defer></script>
+<script src="/app/app.js?v=15" defer></script>
 <script src="/app/budget.js?v=3" defer></script>
 </body>
 </html>
