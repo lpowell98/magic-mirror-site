@@ -30,16 +30,26 @@ function setAuthed(on){
   $("v-login").classList.toggle("hidden",on);
   if(!on){ document.querySelectorAll("main>section:not(#v-login)").forEach(s=>s.classList.add("hidden")); $("loading").classList.add("hidden"); }
 }
+/* Fast reopen: the last data is kept on this device and shown at once, then fresh data loads in the background
+   (Apps Script takes a few seconds). Cleared on sign-out. */
+const CACHE_KEY="mmrsData1";
+function cacheData(d){ if(d&&TOKEN) store.set(CACHE_KEY,JSON.stringify({email:store.get("mmrsEmail")||"",d})); }
+function cachedData(){ try{ const c=JSON.parse(store.get(CACHE_KEY)||"null"); return c&&c.d&&c.email===(store.get("mmrsEmail")||"")?c.d:null; }catch(e){ return null; } }
 async function load(){
   if(!TOKEN){ setAuthed(false); $("lEmail").focus(); return; }
-  setAuthed(true); $("loading").classList.remove("hidden"); $("loading").textContent="Loading bookings…";
-  $("who").textContent=store.get("mmrsEmail")||"";
-  try{ D=await run("adminData"); }catch(e){ if(TOKEN) $("loading").textContent="Couldn't load: "+(e.message||e); return; }
-  $("loading").classList.add("hidden"); setup(); restore();
+  setAuthed(true); $("who").textContent=store.get("mmrsEmail")||"";
+  const old=cachedData();
+  if(old){ D=old; $("loading").classList.add("hidden"); setup(); restore(); updating(true); }
+  else { $("loading").classList.remove("hidden"); $("loading").textContent="Loading bookings…"; }
+  let fresh; try{ fresh=await run("adminData"); }catch(e){ updating(false); if(!TOKEN) return; if(old){ toast("Showing saved data. Couldn't refresh: "+(e.message||e)); return; } $("loading").textContent="Couldn't load: "+(e.message||e); return; }
+  updating(false);
+  if(old){ setData(fresh); return; }
+  D=fresh; cacheData(fresh); $("loading").classList.add("hidden"); setup(); restore();
 }
+function updating(on){ const b=$("refresh"); b.disabled=on; b.classList.toggle("busy",on); b.setAttribute("aria-label",on?"Updating":"Refresh"); const l=b.querySelector(".lbl"); if(l) l.textContent=on?"Updating…":"Refresh"; }
 function signOut(silent){
   if(TOKEN&&!silent) post({action:"adminLogout",token:TOKEN}).catch(()=>{});
-  TOKEN=null; store.set("mmrsToken",null); closeDrawer&&cur&&closeDrawer();
+  TOKEN=null; store.set("mmrsToken",null); store.set(CACHE_KEY,null); closeDrawer&&cur&&closeDrawer();
   setAuthed(false); $("pwForm").classList.remove("hidden"); $("emailForm").classList.add("hidden"); $("codeForm").classList.add("hidden");
   $("lMsg").textContent=silent?"Your session ended. Please sign in again.":"";
 }
@@ -52,7 +62,7 @@ $("signoutAll").onclick=async()=>{
 // The sign-in answer usually carries the dashboard data too, so it opens without a second request.
 function signedIn(r){ TOKEN=r.token; store.set("mmrsToken",r.token); store.set("mmrsEmail",r.email); $("lMsg").textContent=""; $("lCode").value=""; $("lPw").value="";
   if(!r.data){ load(); return; }
-  setAuthed(true); $("who").textContent=r.email||""; D=r.data; $("loading").classList.add("hidden"); setup(); restore(); }
+  setAuthed(true); $("who").textContent=r.email||""; D=r.data; cacheData(r.data); $("loading").classList.add("hidden"); setup(); restore(); }
 $("pwForm").onsubmit=async e=>{ e.preventDefault(); const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true; $("lMsg").textContent="Signing in…";
   try{ const r=await post({action:"adminLogin",email:$("lEmail").value,password:$("lPw").value,ts:await mmTS.token($("tsLogin"))}); mmTS.reset($("tsLogin")); if(r.ok) signedIn(r); else $("lMsg").textContent=loginError(r); }
   catch(err){ $("lMsg").textContent="Couldn't reach the booking system. Try again."; } btn.disabled=false; };
@@ -78,7 +88,7 @@ $("codeForm").onsubmit=async e=>{ e.preventDefault(); const btn=e.target.querySe
     else $("lMsg").textContent=r.error;
   }catch(err){ $("lMsg").textContent="Couldn't reach the booking system. Try again."; } btn.disabled=false; };
 $("backBtn").onclick=()=>{ $("codeForm").classList.add("hidden"); $("pwForm").classList.remove("hidden"); $("lMsg").textContent=""; $("lEmail").focus(); };
-function setData(d){ D=d; draw(); if(cur) openBooking(cur, true); }
+function setData(d){ D=d; cacheData(d); draw(); if(cur) openBooking(cur, true); }
 
 /* ---------- account menu ---------- */
 function menu(open){ $("acctMenu").classList.toggle("hidden",!open); $("acctBtn").setAttribute("aria-expanded",String(open)); }

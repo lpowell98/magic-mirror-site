@@ -23,7 +23,7 @@ async function busy(btn,fn){ if(btn) btn.disabled=true; try{ await fn(); }catch(
 function showOnly(id){ document.querySelectorAll("main>section,#loading").forEach(s=>s.classList.toggle("hidden",s.id!==id)); }
 function signOut(silent){
   if(TOKEN&&!silent&&!DEMO) post({action:"teamLogout",token:TOKEN}).catch(()=>{});
-  TOKEN=null; D=null; store.set("mmTeamToken",null);
+  TOKEN=null; D=null; store.set("mmTeamToken",null); store.set("mmTeamData1",null);
   $("tabs").classList.add("hidden"); $("hi").textContent=""; showOnly("v-login");
   $("codeForm").classList.add("hidden"); $("emailForm").classList.remove("hidden");
   $("lMsg").textContent=silent?"Your session ended. Please sign in again.":"";
@@ -42,12 +42,18 @@ $("codeForm").onsubmit=async e=>{ e.preventDefault(); const btn=e.submitter||e.t
   }catch(err){ $("lMsg").textContent="Couldn't connect. Check your signal and try again."; } btn.disabled=false; };
 $("backBtn").onclick=()=>{ $("codeForm").classList.add("hidden"); $("emailForm").classList.remove("hidden"); $("lMsg").textContent=""; $("lEmail").focus(); };
 
+// The last data is kept on this phone and shown at once; fresh data loads in the background. Cleared on sign-out.
 async function load(){
   if(!TOKEN&&!DEMO){ $("lEmail").value=store.get("mmTeamEmail")||""; showOnly("v-login"); return; }
-  showOnly("loading");
-  try{ setData(await call("teamData")); }catch(e){ if(TOKEN||DEMO){ $("loading").textContent="Couldn't load your events: "+e.message; } }
+  let old=null; try{ old=DEMO?null:JSON.parse(store.get("mmTeamData1")||"null"); }catch(e){}
+  if(old&&old.me) setData(old,true); else showOnly("loading");
+  try{ setData(await call("teamData")); }catch(e){ if(!(TOKEN||DEMO)) return; if(old&&old.me) toast("Showing saved info. Couldn't refresh: "+e.message); else $("loading").textContent="Couldn't load your events: "+e.message; }
 }
-function setData(d){ D=d; $("hi").textContent="Hi, "+(d.me.name||"").split(" ")[0]; $("tabs").classList.remove("hidden"); route(); }
+function setData(d,fromCache){ D=d; if(!fromCache&&!DEMO&&TOKEN) store.set("mmTeamData1",JSON.stringify(d));
+  $("hi").textContent="Hi, "+(d.me.name||"").split(" ")[0]; $("tabs").classList.remove("hidden");
+  // Don't redraw an event page while someone is typing a report.
+  const a=document.activeElement; if(!fromCache&&a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.closest("#rep")) return;
+  route(); }
 
 /* ---------- views ---------- */
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ location.hash=b.dataset.v==="events"?"":b.dataset.v; });
