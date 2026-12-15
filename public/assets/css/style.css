@@ -546,6 +546,8 @@ p { margin: 0 0 1em; }
 .ev-quotes blockquote p { font: 400 21px/1.4 var(--head); margin-bottom: 10px; }
 .ev-quotes footer { font-size: 15px; color: var(--muted); }
 .ev-cta { padding-bottom: var(--gap-section); }
+.ev-faq { grid-template-columns: 1fr; }
+.ev-faq h2 { font-size: var(--t-head); margin-bottom: 8px; }
 .ev-cta p { max-width: 56ch; color: var(--muted); }
 .ev-cta p a { color: var(--ink); }
 @media (max-width: 900px) { .ev-body { grid-template-columns: 1fr; } }
