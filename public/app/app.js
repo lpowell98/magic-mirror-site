@@ -493,7 +493,7 @@ function openBooking(id,keep,focus){
       </form></div>
     <div class="sec"><h3>Contract</h3>${b.signedAt?`<p style="margin:0">Signed by <b>${esc(b.signer)}</b> on ${esc(b.signedAt)}${b.pdf?` · <a href="${esc(b.pdf)}" target="_blank" rel="noopener">Open signed PDF</a>`:""}</p>`:`<p style="color:var(--muted);margin:0">Not signed${/imported/i.test(b.notes)?" here (signed in BoothBook if it was a past booking)":""}.</p>`}</div>
     <div class="sec"><h3>Template & details</h3><dl>
-      <dt>Template</dt><dd>${tplPic(b.template)}${esc(b.template||"Not chosen")}${b.templateText?`<br><small style="color:var(--muted)">${esc(b.templateText)}</small>`:""}</dd>
+      <dt>Template</dt><dd>${tplName(b.template)}${b.templateText?`<br><small style="color:var(--muted)">${esc(b.templateText)}</small>`:""}</dd>
       <dt>On-site contact</dt><dd>${esc([b.onsiteName,b.onsitePhone].filter(Boolean).join(" · ")||"—")}</dd>
       <dt>Guests</dt><dd>${esc(b.guests||"—")}</dd>
       <dt>Setup notes</dt><dd>${esc(b.setupNotes||"—")}</dd>
@@ -545,6 +545,7 @@ function openBooking(id,keep,focus){
   $("dscroll").scrollTop=scroll;
   if(focus==="msgs"){ $("msgs").scrollIntoView(); if(!keep) $("rText").focus({preventScroll:true}); } else if(!keep) $("dClose").focus();
   $("dClose").onclick=closeDrawer;
+  document.querySelectorAll(".tplname").forEach(x=>x.onclick=()=>showTpl(x));
   $("bDelete").onclick=e=>{ const typed=prompt(`Delete booking #${id} (${b.fn} ${b.ln}, ${b.date}) for good?${b.paid?`\nIts ${money(b.paid)} in recorded payments will be removed too.`:""}\nThis cannot be undone. Type ${id} to confirm.`);
     if(typed===null) return; if(typed.trim()!==String(id)){ toast("Not deleted: the number didn't match"); return; }
     const btn=e.currentTarget; btn.disabled=true;
@@ -748,7 +749,7 @@ function saveState(){ const q=new URLSearchParams(); if(view!=="overview") q.set
 function restore(){ const p=new URLSearchParams(location.search); const v=p.get("v"); if(v&&v!=="login"&&$("v-"+v)) view=v; draw(); const b=p.get("b"); if(b&&byId(b)) openBooking(Number(b)); }
 $("scrim").onclick=closeDrawer;
 $("newBooking").onclick=openNewBooking;
-document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(cur) closeDrawer(); menu(false); } });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(document.querySelector("dialog[open]")) return; if(cur) closeDrawer(); menu(false); } });
 
 /* ---------- team ----------
    D.team: people on the Team tab. D.crew: one row per worker per event (pay, reply, clock times, report, paid).
@@ -777,12 +778,19 @@ function payOwed(){
 }
 /* Print designs a client can choose (name -> image file prefix, "|p" = portrait). Copied from SETS in /booking/booking.js: update both together. */
 const TPL_FILES={"Ivory Script":"wedding-ivory-script","Champagne Toast":"wedding-champagne-toast","Navy & Gold":"wedding-navy-and-gold","Sage Garden":"wedding-sage-garden","Black Tie":"wedding-black-tie","Blush Linen":"wedding-blush-linen","Modern Serif":"wedding-modern-serif|p","Monogram Crest":"wedding-monogram-crest|p","Gilded Frame":"wedding-gilded-frame|p","Emerald Frame":"wedding-emerald-frame|p","Confetti Pop":"birthday-confetti-pop","Party Streamers":"birthday-party-streamers","Midnight Sparkle":"birthday-midnight-sparkle","Echo":"birthday-echo","Retro Sunset":"birthday-retro-sunset","Marquee Lights":"birthday-marquee-lights","Sprinkles":"birthday-sprinkles|p","Terrazzo":"birthday-terrazzo|p","Party Ticket":"birthday-party-ticket|p","Bunting Party":"birthday-bunting-party|p","Papercut Pines":"holiday-papercut-pines","Fireworks":"holiday-fireworks","Evergreen Wreath":"holiday-evergreen-wreath","Midnight Clock":"holiday-midnight-clock","Harvest Moon":"holiday-harvest-moon","Nordic Knit":"holiday-nordic-knit|p","Candy Stripe":"holiday-candy-stripe|p","Frost":"holiday-frost|p","Gift Tag":"holiday-gift-tag|p","Apothecary":"holiday-apothecary|p","Diploma":"graduation-diploma","Chalk Notes":"graduation-chalk-notes","Felt Pennant":"graduation-felt-pennant","Gold Tassel":"graduation-gold-tassel","Graduate Stack":"graduation-graduate-stack","Embossed Seal":"graduation-embossed-seal","Varsity Letter":"graduation-varsity-letter|p","Composition Book":"graduation-composition-book|p","Library Card":"graduation-library-card|p","Commencement":"graduation-commencement|p","Muslin Swaddle":"babyshower-muslin-swaddle","Letter Beads":"babyshower-letter-beads","Gingham":"babyshower-gingham-label","Alphabet Blocks":"babyshower-alphabet-blocks","Nursery Mobile":"babyshower-nursery-mobile","Oh Baby":"babyshower-oh-baby","Christening Lace":"babyshower-christening-lace|p","Cross-Stitch":"babyshower-cross-stitch|p","Baby's Breath":"babyshower-babys-breath|p","Airmail Reveal":"babyshower-airmail|p","Lobby Sign":"corporate-lobby-sign","Step and Repeat":"corporate-step-and-repeat","Velvet Rope":"corporate-velvet-rope","Letter Board":"corporate-letter-board","Dinner Menu":"corporate-dinner-menu","Color Chip":"corporate-color-chip","Annual Report":"corporate-annual-report","Lanyard Badge":"corporate-lanyard-badge|p","Leather Folio":"corporate-leather-folio|p","Brass Plaque":"corporate-brass-plaque|p"};
-// The chosen design as a picture, in the photo count the client picked ("Name · 2 photos").
-function tplPic(v){
-  const mm=/^(.*) · (\d) photos?$/.exec(v||""), f=mm&&TPL_FILES[mm[1]]; if(!f) return "";
-  const [file,shape]=f.split("|"), src=`/images/templates/${file}-${mm[2]}`;
-  return `<a class="tplpic${shape?" port":""}" href="${src}.webp" target="_blank" rel="noopener" title="Open full size"><img src="${src}-thumb.webp" alt="${esc(v)} design" loading="lazy"></a>`;
+// The chosen design's name as a button that pops up the design, in the photo count the client picked ("Name · 2 photos").
+function tplName(v){
+  const mm=/^(.*) · (\d) photos?$/.exec(v||""), f=mm&&TPL_FILES[mm[1]]; if(!f) return esc(v||"Not chosen");
+  const [file,shape]=f.split("|");
+  return `<button type="button" class="linkbtn tplname" data-tpl="/images/templates/${file}-${mm[2]}.webp" data-shape="${shape||"l"}">${esc(v)}</button>`;
 }
+function showTpl(btn){
+  $("tplDlgTitle").textContent=btn.textContent; $("tplDlg").classList.toggle("port",btn.dataset.shape==="p");
+  $("tplDlgImg").src=btn.dataset.tpl; $("tplDlgImg").alt=btn.textContent+" design"; $("tplDlgOpen").href=btn.dataset.tpl;
+  $("tplDlg").showModal();
+}
+$("tplDlgClose").onclick=()=>$("tplDlg").close();
+$("tplDlg").addEventListener("click",e=>{ if(e.target===$("tplDlg")) $("tplDlg").close(); });
 function crewHtml(b){
   const names=staffNames(b); if(!names.length||!D.crew) return "";
   return `<div class="sec"><h3>Team on this event</h3><div class="crew">${names.map(n=>{ const c=crewOf(b,n), m=member(n);

@@ -176,7 +176,7 @@ details.tbl{margin-top:16px}details.tbl summary{cursor:pointer;color:var(--muted
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20}
 #drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100vw);background:var(--surface);box-shadow:-24px 0 48px rgba(0,0,0,.45);z-index:21;display:flex;flex-direction:column;border-left:3px solid var(--purple)}
 .dscroll{flex:1;overflow:auto;padding:22px 24px 30px;overscroll-behavior:contain}
-.tplpic{display:block;width:min(260px,100%);margin:2px 0 8px;border:1px solid var(--line)}.tplpic.port{width:min(170px,100%)}.tplpic img{display:block;width:100%;height:auto}
+.tplname{font:inherit;text-align:left;background:none;border:0;padding:0;color:var(--accent);font-weight:600;text-decoration:underline;cursor:pointer}#tplDlg{max-width:760px}#tplDlg.port{max-width:440px}#tplDlg img{display:block;width:100%;height:auto;margin:12px 0;border:1px solid var(--line);background:#fff}#tplDlg .acts{display:flex;gap:8px;justify-content:flex-end}
 .savebar{display:flex;align-items:center;gap:12px;flex-basis:100%}.savebar .btn:disabled{opacity:.45;cursor:default}.unsaved{color:var(--accent);font-size:13px;font-weight:700}
 .dbar{display:flex;gap:8px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));background:#000;border-top:1px solid var(--line);flex-wrap:wrap}
 .dbar .btn{flex:1 1 auto;padding:11px 12px}
@@ -549,6 +549,11 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
 
 <div id="scrim" class="hidden"></div>
 <aside id="drawer" class="hidden" role="dialog" aria-modal="true" aria-labelledby="dTitle"></aside>
+<dialog id="tplDlg" aria-labelledby="tplDlgTitle">
+  <h2 id="tplDlgTitle" style="margin:0;font-size:18px"></h2>
+  <img id="tplDlgImg" alt="">
+  <div class="acts"><a class="btn ghost" id="tplDlgOpen" target="_blank" rel="noopener" style="text-decoration:none">Open full size</a><button type="button" class="btn" id="tplDlgClose">Close</button></div>
+</dialog>
 <dialog id="evDlg" aria-labelledby="evTitle">
   <form id="evForm" class="f" method="dialog">
     <h2 id="evTitle" style="width:100%;margin:0 0 4px">Add to Event List</h2>
@@ -613,7 +618,7 @@ nav .ddmenu button[aria-current=page]{color:var(--accent)}
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="/assets/js/turnstile.js?v=1" defer></script>
-<script src="/app/app.js?v=17" defer></script>
+<script src="/app/app.js?v=18" defer></script>
 <script src="/app/budget.js?v=3" defer></script>
 </body>
 </html>
