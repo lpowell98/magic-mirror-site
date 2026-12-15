@@ -66,7 +66,7 @@ const place=e=>[e.vName,e.vAddr].filter(Boolean).join(", ");
 
 function drawEvents(){
   const next=D.events.filter(e=>e.until>=0), past=D.events.filter(e=>e.until<0).reverse();
-  $("v-events").innerHTML=`<h2 style="margin-top:4px">Next up</h2>`+(next.length?next.map(e=>`
+  $("v-events").innerHTML=`<h1>My events</h1><h2 style="margin-top:0">Next up</h2>`+(next.length?next.map(e=>`
     <div class="card"><a href="#e${e.id}" style="text-decoration:none;color:inherit;display:block">
       <div class="row"><span class="date">${esc(when(e))}</span>${pillFor(e)}</div>
       <div class="t">${esc(e.evName)}</div><div class="m">${esc(timeLine(e))}<br>${esc(place(e))}</div>
@@ -81,7 +81,7 @@ function wireReply(root){
   root.querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>{ if(!confirm("Let Magic Mirror know you can't make this event?")) return; busy(b,async()=>{ setData(await call("teamRespond",Number(b.dataset.no),false)); toast("Got it. We'll let them know."); }); });
 }
 function drawOpen(){
-  $("v-open").innerHTML=`<h2 style="margin-top:4px">Need someone</h2><p class="muted small">Events nobody is on yet. Ask for one and you'll get an email when it's approved.</p>`+
+  $("v-open").innerHTML=`<h1>Open shifts</h1><p class="lead">Events nobody is on yet. Ask for one and you'll get an email when it's approved.</p>`+
     (D.open.length?D.open.map(e=>`<div class="card"><div class="row"><span class="date">${esc(e.dayText)}</span>${e.reply==="Requested"?`<span class="pill wait">Requested</span>`:e.reply==="Request declined"?`<span class="pill">Covered</span>`:""}</div>
       <div class="t">${esc(e.evName)}</div><div class="m">${esc(timeLine(e))}<br>${esc(e.vName||e.vAddr)}${e.pkg?" · "+esc(e.pkg):""}</div>
       <div class="m" style="color:var(--ink);margin-top:4px">Pay: <b>${money(e.pay)}</b></div>
@@ -93,13 +93,13 @@ function drawOpen(){
 }
 function drawPay(){
   const owed=D.pay.owed.reduce((s,x)=>s+x.pay,0);
-  $("v-pay").innerHTML=`<h2 style="margin-top:4px">Owed to you</h2><div class="big">${money(owed)}</div><p class="muted">${D.pay.owed.length?D.pay.owed.length+(D.pay.owed.length===1?" event":" events")+" not paid yet":"You're all paid up."}</p>`+
+  $("v-pay").innerHTML=`<h1>Pay</h1><div class="stat"><div class="big">${money(owed)}</div><span class="muted small">Owed to you · ${D.pay.owed.length?D.pay.owed.length+(D.pay.owed.length===1?" event":" events")+" not paid yet":"you're all paid up"}</span></div>`+
     D.pay.owed.map(x=>`<div class="card row"><span>${esc(x.evName)}<br><span class="m">${esc(x.dayText)}</span></span><b>${money(x.pay)}</b></div>`).join("")+
     (D.pay.paid.length?`<h2>Paid</h2>`+D.pay.paid.slice(0,30).map(x=>`<div class="card row"><span class="m">${esc(x.dayText)} · ${esc(x.evName)}</span><span class="m">${money(x.pay)} · paid ${esc(x.paid)}</span></div>`).join(""):"")+
     `<p class="muted small" style="margin-top:16px">Pay is a flat amount per event. Upcoming events show their pay on My events. Questions about pay? Reply to any team email.</p>`;
 }
 function drawAccount(){
-  $("v-account").innerHTML=`<h2 style="margin-top:4px">Account</h2><div class="card"><div class="t" style="margin:0">${esc(D.me.name)}</div><div class="m">${esc(D.me.email)}</div></div>
+  $("v-account").innerHTML=`<h1>Account</h1><div class="card"><div class="t" style="margin:0">${esc(D.me.name)}</div><div class="m">${esc(D.me.email)}</div></div>
     <p class="muted small">To change your name, email or phone, reply to any team email.</p><button type="button" class="btn ghost wide" id="out">Sign out</button>`;
   $("out").onclick=()=>signOut(false);
 }
@@ -115,7 +115,7 @@ function drawEvent(id){
   $("v-event").innerHTML=`<a class="back" href="#">‹ My events</a>
     <div class="row"><span class="date">${esc(e.dayText)} · Booking #${e.id}</span>${pillFor(e)}</div>
     <h1>${esc(e.evName)}</h1>
-    <dl class="kv">
+    <div class="card"><dl class="kv">
       <dt>Arrive</dt><dd><b>${esc(e.arrive||"Ask Magic Mirror")}</b></dd>
       <dt>Event</dt><dd>${esc([e.start,e.end].filter(Boolean).join(" to ")||"—")}</dd>
       <dt>Venue</dt><dd>${esc(e.vName)}${e.vName&&e.vAddr?"<br>":""}${esc(e.vAddr)}</dd>
@@ -126,20 +126,20 @@ function drawEvent(id){
       <dt>Also working</dt><dd>${esc(e.others.join(", ")||"Just you")}</dd>
       <dt>Your pay</dt><dd>${money(e.pay)}${e.paid?` · paid ${esc(e.paid)}`:""}</dd>
     </dl>
-    <div class="two" style="margin:0 0 14px">${place(e)?`<a class="btn ghost" href="${maps}" target="_blank" rel="noopener">Directions</a>`:""}${tel?`<a class="btn ghost" href="tel:${esc(tel)}">Call contact</a>`:""}</div>
+    <div class="two" style="margin:16px 0 0">${place(e)?`<a class="btn ghost" href="${maps}" target="_blank" rel="noopener">Directions</a>`:""}${tel?`<a class="btn ghost" href="tel:${esc(tel)}">Call contact</a>`:""}</div></div>
     ${e.setupNotes?`<div class="note"><b>Setup notes from the client:</b> ${esc(e.setupNotes)}</div>`:""}
     ${e.teamNotes?`<div class="note"><b>Team notes:</b> ${esc(e.teamNotes)}</div>`:""}
     ${e.reply!=="Confirmed"&&e.until>=0?`<div class="two"><button type="button" class="btn" data-yes="${e.id}">I'll be there</button>${declined?"":`<button type="button" class="btn ghost" data-no="${e.id}">Can't make it</button>`}</div>`:""}
     ${declined?"":`
-    <h2>Packing list</h2><p class="muted small" style="margin-bottom:4px">Built from what the client booked.</p>
-    <div id="pack">${e.packList.map((t,i)=>`<label class="chk"><input type="checkbox" value="${i}" ${e.packed.includes(i)?"checked":""}><span></span>${esc(t)}</label>`).join("")}</div>
-    <h2>At the venue</h2>
+    <h2>Packing list</h2><div class="card"><p class="muted small" style="margin-bottom:4px">Built from what the client booked.</p>
+    <div id="pack">${e.packList.map((t,i)=>`<label class="chk"><input type="checkbox" value="${i}" ${e.packed.includes(i)?"checked":""}><span></span>${esc(t)}</label>`).join("")}</div></div>
+    <h2>At the venue</h2><div class="card">
     ${day?step("arrived","Arrived")+step("setup","Set up and tested")+step("done","Done, packed up")+
       `<div class="photo"><button type="button" class="btn ghost" id="phBtn">📷 ${e.photo?"Replace setup photo":"Add setup photo"}</button>${e.photo?`<span class="m">Photo added ✓</span>`:`<span class="m">A photo of the finished setup</span>`}<input type="file" id="phFile" accept="image/*" hidden></div>`+
-      (next?`<button type="button" class="btn wide" id="clk" data-step="${next[0]}">${next[1]}</button>`:`<p class="m">All done. Thank you!</p>`)
-      :`<p class="m">${e.until>0?"Check-in opens on the day of the event.":"Check-in was on the day of the event."}${e.arrived?` You arrived at ${esc(e.arrived)}${e.done?" and finished at "+esc(e.done):""}.`:""}</p>`}
+      (next?`<button type="button" class="btn wide" id="clk" data-step="${next[0]}">${next[1]}</button>`:`<p class="m" style="margin:12px 0 0">All done. Thank you!</p>`)
+      :`<p class="m" style="margin:0">${e.until>0?"Check-in opens on the day of the event.":"Check-in was on the day of the event."}${e.arrived?` You arrived at ${esc(e.arrived)}${e.done?" and finished at "+esc(e.done):""}.`:""}</p>`}</div>
     ${started?`<h2>Event report</h2>${e.report?`<p class="m">Sent ${esc(e.report.at)}. You can change it and send it again.</p>`:""}
-      <form id="rep">
+      <form id="rep" class="card">
         <label class="f" for="rPrints">Prints used</label><input id="rPrints" inputmode="numeric" maxlength="20" value="${esc(e.report?e.report.prints:"")}">
         <label class="f" for="rPaper">Paper left in the printer</label><input id="rPaper" maxlength="200" placeholder="For example: about half a roll" value="${esc(e.report?e.report.paper:"")}">
         <label class="f" for="rIssues">Any issues or damage?</label><textarea id="rIssues" maxlength="2000">${esc(e.report?e.report.issues:"")}</textarea>
