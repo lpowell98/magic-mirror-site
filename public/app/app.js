@@ -763,7 +763,7 @@ function teamNeeds(){
   if(!D.crew) return [];
   const out=[];
   D.crew.forEach(c=>{ const b=byId(c.id); if(!b||!live(b)||key(b.date)<today()) return;
-    if(c.reply==="Requested"&&!staffNames(b).length) out.push({kind:"ask",b,c});
+    if(c.reply==="Requested"&&!staffNames(b).includes(c.name)) out.push({kind:"ask",b,c});
     if(c.reply==="Can't make it"&&staffNames(b).includes(c.name)) out.push({kind:"no",b,c}); });
   return out.sort((x,y)=>key(x.b.date)-key(y.b.date));
 }
@@ -800,7 +800,7 @@ let tEditing="";
 function drawTeam(){
   if(!D.team){ $("tPeople").innerHTML=`<div class="empty">The team needs the latest Google Script version.</div>`; return; }
   const need=teamNeeds(); $("tNeedCount").textContent=need.length?`(${need.length})`:"";
-  $("tNeed").innerHTML=need.map(x=>rowHtml(x.b,x.kind==="ask"?`${x.c.name} asked to work this (open shift) · pay ${money(x.c.pay)}`:`${x.c.name} can't make it. Pick someone else.`,{
+  $("tNeed").innerHTML=need.map(x=>rowHtml(x.b,x.kind==="ask"?`${x.c.name} can work this · pay ${money(x.c.pay)}${staffNames(x.b).length?" · already on it: "+staffNames(x.b).join(", "):""}`:`${x.c.name} can't make it. Pick someone else.`,{
     soon:inDays(daysTo(x.b)),pill:false,actions:x.kind==="ask"?`<button type="button" class="qa go" data-ok="${x.b.id}" data-n="${esc(x.c.name)}">Approve</button><button type="button" class="qa" data-dec="${x.b.id}" data-n="${esc(x.c.name)}">Decline</button>`:""})).join("")
     ||`<div class="empty">Nothing waiting. Shift requests and "can't make it" replies show here.</div>`;
   const owed=payOwed(), names=Object.keys(owed).sort();

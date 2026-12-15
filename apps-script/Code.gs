@@ -2844,12 +2844,12 @@ function teamData_(me) {
       const e = teamEvent_(r, me, x);
       if (ev >= today - 60) events.push(e);
       if (e.reply !== REPLIES.no && (ev < today || e.done)) (e.paid ? pay.paid : pay.owed).push({ id: e.id, date: e.date, dayText: e.dayText, evName: e.evName, pay: e.pay, paid: e.paid });
-    } else if (ev >= today && !staffOf_(r).length) {
+    } else if (ev >= today && String(r[COL.STATUS - 1]) === 'Confirmed') {   // every confirmed upcoming event they're not on
       const reply = x ? String(x.v[CR.REPLY]) : '';
       open.push({ id: Number(r[0]), date: fmtDate_(r[COL.DATE - 1]), dayText: preDay_(r[COL.DATE - 1]), evName: String(r[COL.EVNAME - 1]),
         type: String(r[COL.TYPE - 1]), start: niceTime_(r[COL.START - 1]) || fmtTime_(r[COL.START - 1]), end: niceTime_(r[COL.END - 1]) || fmtTime_(r[COL.END - 1]),
         arrive: teamEvent_(r, me, null).arrive, vName: String(r[COL.VNAME - 1] || ''), vAddr: String(r[COL.VADDR - 1] || ''),
-        pkg: String(r[COL.PKG - 1] || ''), pay: x ? num_(x.v[CR.PAY]) : me.pay, reply });
+        pkg: String(r[COL.PKG - 1] || ''), pay: x ? num_(x.v[CR.PAY]) : me.pay, reply, onCount: staffOf_(r).length });
     }
   });
   const byDate = (a, b) => (dayNum_(a.date) || 0) - (dayNum_(b.date) || 0);
@@ -2872,7 +2872,7 @@ function teamRespond(me, id, yes) {
     crewSet_(x, CR.REPLY, want); crewSet_(x, CR.REPLIED, new Date());
     if (!yes) sendMail_({ to: CONFIG.NOTIFY, subject: `${me.name} can't make ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
       preheader: `${me.name} turned down ${r[COL.EVNAME - 1]}. You may need someone else for ${preDay_(r[COL.DATE - 1])}.`,
-      htmlBody: eHead_('Team', `${esc_(me.name)} can't make this event.`, 'Open the Dashboard to pick someone else, or leave the Staff box empty so it shows as an open shift.') +
+      htmlBody: eHead_('Team', `${esc_(me.name)} can't make this event.`, "Open the Dashboard to pick someone else. Your team can also tell you they're free for it in the team portal.") +
         eEventFacts_(r) + emailButton_(BRAND.dashboard, 'Open the dashboard') });
   }
   return teamData_(me);
@@ -2930,17 +2930,19 @@ function teamReport(me, id, f) {
       emailButton_(BRAND.dashboard, 'Open the dashboard') });
   return teamData_(me);
 }
-// Ask for an open event (nobody on the Staff column yet). The owner approves it in the Dashboard.
+// Say you can work a confirmed upcoming event. The owner approves it in the Dashboard.
 function teamRequest(me, id) {
   const r = sheet_('Bookings').getRange(rowById_(id), 1, 1, NCOL).getValues()[0];
-  if (String(r[COL.STATUS - 1]) === 'Cancelled' || staffOf_(r).length || dayNum_(r[COL.DATE - 1]) < dayNum_(new Date())) throw new Error('This event is no longer open.');
+  if (String(r[COL.STATUS - 1]) !== 'Confirmed' || dayNum_(r[COL.DATE - 1]) < dayNum_(new Date())) throw new Error('This event is no longer available.');
+  if (staffOf_(r).indexOf(me.name) !== -1) throw new Error("You're already on this event.");
   const x = crewRow_(id, me.name, REPLIES.ask);
   if (String(x.v[CR.REPLY]) !== REPLIES.ask) { crewSet_(x, CR.REPLY, REPLIES.ask); }
   crewSet_(x, CR.REPLIED, new Date());
-  sendMail_({ to: CONFIG.NOTIFY, subject: `${me.name} asked to work ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
-    preheader: `${me.name} wants the open shift for ${r[COL.EVNAME - 1]}. Approve or decline it in the Dashboard.`,
-    htmlBody: eHead_('Shift request', `${esc_(me.name)} asked to work this event.`, 'Approve or decline it on the Team tab of the Dashboard.') +
-      eEventFacts_(r, [['Pay', esc_(pmoney_(num_(x.v[CR.PAY])))]]) + emailButton_(BRAND.dashboard, 'Open the dashboard') });
+  const already = staffOf_(r).join(', ');
+  sendMail_({ to: CONFIG.NOTIFY, subject: `${me.name} can work ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`,
+    preheader: `${me.name} is available for ${r[COL.EVNAME - 1]}. Approve or decline it in the Dashboard.`,
+    htmlBody: eHead_('Shift request', `${esc_(me.name)} can work this event.`, 'Approve or decline it on the Team tab of the Dashboard.') +
+      eEventFacts_(r, [['Pay', esc_(pmoney_(num_(x.v[CR.PAY])))], ['Already on it', esc_(already || 'Nobody yet')]]) + emailButton_(BRAND.dashboard, 'Open the dashboard') });
   return teamData_(me);
 }
 function teamUnrequest(me, id) {
@@ -2976,9 +2978,9 @@ function adminTeamSave(m) {
     const row = [hit ? hit.name : name, email, txt_(phone), pay, m.active !== false, hit ? sh.getRange(hit.row, 6).getValue() : new Date()];
     if (hit) sh.getRange(hit.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
     if (m.welcome && email && m.active !== false && !isOwnerAddr_(email)) sendMail_({ to: email, subject: 'Welcome to the Magic Mirror team',
-      preheader: 'Sign in to the team portal to see your events, pay and open shifts.',
+      preheader: 'Sign in to the team portal to see your events, your pay and the events you can pick up.',
       htmlBody: eHead_('Team portal', `Welcome, ${esc_(row[0].split(' ')[0])}.`,
-        "This is where you'll see the events you're working: arrival times, addresses, packing lists and your pay. You can also pick up open shifts.") +
+        "This is where you'll see the events you're working: arrival times, addresses, packing lists and your pay. You'll also see every confirmed event, so you can tell us which ones you can work.") +
         emailButton_(TEAM_URL, 'Open the team portal') +
         eSmall_(`Sign in with this email address (${esc_(email)}). We'll send you a 6-digit code each time.`) });
     return adminData();
@@ -3012,17 +3014,14 @@ function adminShiftDecide(id, name, approve) {
       const staff = staffOf_(r); if (staff.indexOf(name) === -1) staff.push(name);
       sh.getRange(row, COL.STAFF).setValue(clip_(staff.join(', '), 100));
       crewSet_(x, CR.REPLY, REPLIES.yes); crewSet_(x, CR.REPLIED, new Date());
-      // Anyone else who asked for the same event hears it was filled.
-      crewRows_().filter(y => Number(y.v[CR.ID]) === Number(id) && String(y.v[CR.REPLY]) === REPLIES.ask && y.v[CR.NAME] !== name)
-        .forEach(y => crewSheet_().getRange(y.row, CR.REPLY + 1).setValue(REPLIES.askNo));
       if (to) sendMail_({ to, subject: `You're working ${r[COL.EVNAME - 1]} on ${shortDay_(r[COL.DATE - 1])} (Booking #${r[0]})`, preheader: staffPre_(r),
         htmlBody: eHead_('Shift approved', `It's yours, ${esc_(name.split(' ')[0])}.`, 'Your request was approved. Everything you need is in the team portal.') +
           staffFacts_(r, num_(x.v[CR.PAY])) + emailButton_(TEAM_URL, 'Open the team portal') });
     } else {
       crewSet_(x, CR.REPLY, REPLIES.askNo);
       if (to) sendMail_({ to, subject: `Update on ${r[COL.EVNAME - 1]}, ${shortDay_(r[COL.DATE - 1])}`, preheader: 'This shift has been covered. Thanks for offering.',
-        htmlBody: eHead_('Open shift', 'This one is covered.', `Thanks for offering to work ${esc_(r[COL.EVNAME - 1])}. It has been covered, so keep an eye on the team portal for the next one.`) +
-          emailButton_(TEAM_URL, 'See open shifts') });
+        htmlBody: eHead_('Available events', 'This one is covered.', `Thanks for offering to work ${esc_(r[COL.EVNAME - 1])}. It has been covered, so keep an eye on the team portal for the next one.`) +
+          emailButton_(TEAM_URL, 'See available events') });
     }
     return adminData();
   });

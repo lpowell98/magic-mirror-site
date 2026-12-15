@@ -76,9 +76,9 @@ function drawEvents(){
     <div class="card"><a href="#e${e.id}" style="text-decoration:none;color:inherit;display:block">
       <div class="row"><span class="date">${esc(when(e))}</span>${pillFor(e)}</div>
       <div class="t">${esc(e.evName)}</div><div class="m">${esc(timeLine(e))}<br>${esc(place(e))}</div>
-      <div class="m" style="color:var(--ink);margin-top:4px">Pay: <b>${money(e.pay)}</b></div></a>
+      <div class="m" style="color:var(--ink);margin-top:4px">Pay: <b>${money(e.pay)}</b>${e.onCount?` · <span style="color:var(--muted)">${e.onCount} already on the team for this</span>`:""}</div></a>
       ${e.reply!=="Confirmed"?`<div class="two"><button type="button" class="btn" data-yes="${e.id}">I'll be there</button>${e.reply==="Can't make it"?"":`<button type="button" class="btn ghost" data-no="${e.id}">Can't make it</button>`}</div>`:""}
-    </div>`).join(""):`<div class="empty">No upcoming events yet. Check Open shifts to pick one up.</div>`)+
+    </div>`).join(""):`<div class="empty">No upcoming events yet. Check Available to pick one up.</div>`)+
     (past.length?`<h2>Past events</h2>`+past.map(e=>`<a class="card" href="#e${e.id}"><div class="row"><span class="date">${esc(e.dayText)}</span><span class="m">${e.report?"Report sent ✓":e.reply==="Can't make it"?"Didn't work":"Report not sent"}</span></div><div class="t" style="font-size:15px">${esc(e.evName)}</div></a>`).join(""):"");
   wireReply($("v-events"));
 }
@@ -87,15 +87,15 @@ function wireReply(root){
   root.querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>{ if(!confirm("Let Magic Mirror know you can't make this event?")) return; busy(b,async()=>{ setData(await call("teamRespond",Number(b.dataset.no),false)); toast("Got it. We'll let them know."); }); });
 }
 function drawOpen(){
-  $("v-open").innerHTML=`<h1>Open shifts</h1><p class="lead">Events nobody is on yet. Ask for one and you'll get an email when it's approved.</p>`+
+  $("v-open").innerHTML=`<h1>Available events</h1><p class="lead">Every confirmed event you're not on yet. Tap <b>I can work this</b> on the ones you're free for. You'll get an email once it's approved.</p>`+
     (D.open.length?D.open.map(e=>`<div class="card"><div class="row"><span class="date">${esc(e.dayText)}</span>${e.reply==="Requested"?`<span class="pill wait">Requested</span>`:e.reply==="Request declined"?`<span class="pill">Covered</span>`:""}</div>
       <div class="t">${esc(e.evName)}</div><div class="m">${esc(timeLine(e))}<br>${esc(e.vName||e.vAddr)}${e.pkg?" · "+esc(e.pkg):""}</div>
-      <div class="m" style="color:var(--ink);margin-top:4px">Pay: <b>${money(e.pay)}</b></div>
-      ${e.reply==="Requested"?`<p class="m" style="margin:8px 0 0">Waiting for approval.</p><button type="button" class="btn ghost wide" style="margin-top:10px" data-unask="${e.id}">Take back my request</button>`
-        :e.reply==="Request declined"?"":`<button type="button" class="btn wide" style="margin-top:12px" data-ask="${e.id}">Ask to take it</button>`}</div>`).join("")
-      :`<div class="empty">No open shifts right now.</div>`);
-  $("v-open").querySelectorAll("[data-ask]").forEach(b=>b.onclick=()=>busy(b,async()=>{ setData(await call("teamRequest",Number(b.dataset.ask))); toast("Request sent"); }));
-  $("v-open").querySelectorAll("[data-unask]").forEach(b=>b.onclick=()=>busy(b,async()=>{ setData(await call("teamUnrequest",Number(b.dataset.unask))); toast("Request taken back"); }));
+      <div class="m" style="color:var(--ink);margin-top:4px">Pay: <b>${money(e.pay)}</b>${e.onCount?` · <span style="color:var(--muted)">${e.onCount} already on the team for this</span>`:""}</div>
+      ${e.reply==="Requested"?`<p class="m" style="margin:8px 0 0">Waiting for approval.</p><button type="button" class="btn ghost wide" style="margin-top:10px" data-unask="${e.id}">I can't anymore</button>`
+        :e.reply==="Request declined"?"":`<button type="button" class="btn wide" style="margin-top:12px" data-ask="${e.id}">I can work this</button>`}</div>`).join("")
+      :`<div class="empty">No confirmed events to pick up right now.</div>`);
+  $("v-open").querySelectorAll("[data-ask]").forEach(b=>b.onclick=()=>busy(b,async()=>{ setData(await call("teamRequest",Number(b.dataset.ask))); toast("Sent. You'll get an email once it's approved"); }));
+  $("v-open").querySelectorAll("[data-unask]").forEach(b=>b.onclick=()=>busy(b,async()=>{ setData(await call("teamUnrequest",Number(b.dataset.unask))); toast("Taken back"); }));
 }
 function drawPay(){
   const owed=D.pay.owed.reduce((s,x)=>s+x.pay,0);
@@ -182,7 +182,7 @@ function demoData(){
       {id:162,date:"05/31/2027",dayText:"Mon, May 31",until:-14,status:"Completed",evName:"Rivera Sweet 16",type:"Birthday",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",vName:"Lombardo's",vAddr:"6 Billings St, Randolph 02368",pkg:"Silver Package",print:"Template Design Print-out",xtime:"",template:"Echo",guests:"120",contact:"Ana Rivera",contactPhone:"(617) 555-0199",setupNotes:"",teamNotes:"",others:[],pay:140,reply:"Confirmed",arrived:"4:52 pm",setup:"5:31 pm",done:"10:44 pm",photo:true,packList:pk.slice(0,6).concat(pk[7]),packed:[0,1,2,3,4,5,6],report:{prints:"188",paper:"Half a roll",issues:"",restock:"",at:"05/31/2027 10:52 PM"},paid:""},
       {id:171,date:"06/14/2027",dayText:"Sat, June 14",until:0,status:"Confirmed",evName:"Lee Wedding",type:"Wedding",start:"5:00 PM",end:"9:00 PM",arrive:"4:00 PM",vName:"The Barn at Gibbet Hill",vAddr:"61 Lowell Rd, Groton 01450",pkg:"Gold Package",print:"Custom Design Print-out",xtime:"Additional Time (1 hour)",template:"",guests:"150",contact:"Sam Lee",contactPhone:"(617) 555-0142",setupNotes:"Ceremony is outside, reception in the barn.",teamNotes:"Load in through the side door. Couple wants the mirror by the dance floor.",others:["Lans"],pay:160,reply:"Confirmed",arrived:"3:52 pm",setup:"",done:"",photo:false,packList:pk.concat(["A spare roll of print paper (extra time booked)","Custom print design loaded on the booth"]),packed:[0,1,2,6],report:null,paid:""},
       {id:174,date:"06/27/2027",dayText:"Fri, June 27",until:13,status:"Confirmed",evName:"Acme Summer Party",type:"Corporate",start:"6:30 PM",end:"10:30 PM",arrive:"5:30 PM",vName:"Seaport Hotel",vAddr:"1 Seaport Ln, Boston 02210",pkg:"Silver Package",print:"Template Design Print-out",xtime:"",template:"Letter Board",guests:"200",contact:"Dana Ortiz",contactPhone:"(617) 555-0110",setupNotes:"",teamNotes:"",others:[],pay:140,reply:"Waiting",arrived:"",setup:"",done:"",photo:false,packList:pk.slice(0,6).concat(pk[7]),packed:[],report:null,paid:""}],
-    open:[{id:180,date:"07/12/2027",dayText:"Sat, July 12",evName:"Patel Graduation",type:"Graduation",start:"2:00 PM",end:"6:00 PM",arrive:"1:00 PM",vName:"",vAddr:"40 Highland Ave, Needham",pkg:"Bronze Package",pay:140,reply:""},
+    open:[{id:180,date:"07/12/2027",dayText:"Sat, July 12",evName:"Patel Graduation",type:"Graduation",start:"2:00 PM",end:"6:00 PM",arrive:"1:00 PM",vName:"",vAddr:"40 Highland Ave, Needham",pkg:"Bronze Package",pay:140,reply:"",onCount:1},
       {id:183,date:"08/02/2027",dayText:"Sat, August 2",evName:"Nguyen Wedding",type:"Wedding",start:"6:00 PM",end:"11:00 PM",arrive:"5:00 PM",vName:"Granite Links",vAddr:"Quincy",pkg:"Gold Package",pay:160,reply:"Requested"}],
     pay:{owed:[{id:162,date:"05/31/2027",dayText:"Mon, May 31",evName:"Rivera Sweet 16",pay:140,paid:""},{id:158,date:"05/18/2027",dayText:"Sun, May 18",evName:"Kim Baby Shower",pay:160,paid:""}],
       paid:[{id:150,date:"04/26/2027",dayText:"Sat, April 26",evName:"Ortiz Prom",pay:160,paid:"05/02/2027"}]}};
