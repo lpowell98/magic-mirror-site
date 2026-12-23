@@ -2672,15 +2672,35 @@ function runAutomations() {
 /* ---------------- One-time review request to past clients ----------------
    The "Review Outreach" tab has one row per past client. Each weekday morning, rows whose Send on date
    (MM/dd/yyyy) has arrived get one email, up to OUTREACH_PER_DAY, and the Sent column is filled in.
+   Photos come from the private Drive folder "MMRS Review Photos", named <Booking ID>-print.jpg and
+   <Booking ID>-photo.jpg. They are shown in the email and attached; with no files, that section is left out.
    A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
    Everyone is asked the same way and nothing is offered in return: Google doesn't allow rewards for reviews. */
 const OUTREACH_PER_DAY = 15;
 const OUTREACH_HEAD = ['Send on', 'Greeting', 'Name', 'Email', 'Event', 'Event month', 'Booking ID', 'Sent', 'Notes'];
 const OR = { ON: 0, HI: 1, NAME: 2, EMAIL: 3, EVENT: 4, MONTH: 5, ID: 6, SENT: 7 };
 
-function outreachEmail_(r) {
+// The printout and photo for a booking, as { print, photo } blobs. Either one may be missing.
+function outreachPhotos_(id) {
+  const out = {}, dirs = DriveApp.getFoldersByName('MMRS Review Photos'); if (!dirs.hasNext()) return out;
+  const dir = dirs.next();
+  ['print', 'photo'].forEach(k => { const it = dir.getFilesByName(`${String(id).trim()}-${k}.jpg`); if (it.hasNext()) out[k] = it.next().getBlob(); });
+  return out;
+}
+
+function outreachPhotoHtml_(pics) {
+  const cells = [['print', 'Your printout'], ['photo', 'Your photo']].filter(([k]) => pics[k]); if (!cells.length) return '';
+  return eSub_('Your Magic Mirror photos') +
+    eP_(`We attached ${cells.length > 1 ? 'a printout and a photo' : 'a picture'} for you to keep. Save ${cells.length > 1 ? 'them' : 'it'} to your phone or computer, and add ${cells.length > 1 ? 'them' : 'it'} to your review if you like.`) +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 24px"><tr>` + cells.map(([k, label]) =>
+      `<td width="50%" valign="top" style="padding-right:8px"><img src="cid:${k}" alt="${label}" width="100%" style="display:block;width:100%;height:auto"><p style="margin:8px 0 0;font-size:13px;color:#5c5262">${label}</p></td>`).join('') +
+    '</tr></table>';
+}
+
+function outreachEmail_(r, pics) {
   return eHead_('A quick favor', `Hi ${esc_(r[OR.HI])},`, `Thank you for having the Magic Mirror at ${esc_(r[OR.EVENT])} in ${esc_(r[OR.MONTH])}.`) +
     eP_('Our Google page is new, and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.') +
+    outreachPhotoHtml_(pics || {}) +
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
     eSmall_('Google will ask you to sign in to a Google account first.') +
     eSmall_("If there is anything you'd rather tell us directly, just reply to this email. If you'd prefer not to get emails like this, reply and let us know.") +
@@ -2710,7 +2730,9 @@ function sendReviewOutreach_() {
     const cell = sh.getRange(row, OR.SENT + 1);
     cell.setValue(new Date()); SpreadsheetApp.flush();   // marked first, so nobody can be emailed twice
     try {
-      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'How was the Magic Mirror at your event?', htmlBody: outreachEmail_(r),
+      const pics = outreachPhotos_(r[OR.ID]);
+      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'How was the Magic Mirror at your event?', htmlBody: outreachEmail_(r, pics),
+        inlineImages: pics, attachments: Object.keys(pics).map(k => pics[k].copyBlob().setName(k === 'print' ? 'Magic Mirror printout.jpg' : 'Magic Mirror photo.jpg')),
         preheader: 'Could you share a few words about your event? It takes about a minute.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
     } catch (e) { cell.setValue('Failed: ' + e); }
   });
