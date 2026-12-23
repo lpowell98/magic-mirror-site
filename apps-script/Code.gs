@@ -17,8 +17,9 @@ const CONFIG = {
   ADMINS: ['lanspowelljr@gmail.com', 'inquiries@magicmirrorrentalservices.com', 'sabrinmohamednur@gmail.com'],  // who can open the owner dashboard
   FROM: 'inquiries@magicmirrorrentalservices.com',   // emails are sent from this address when the sending account can use it  // who gets owner alerts (bookings, contracts, payments, messages, heads-ups)
   BUSINESS: 'Magic Mirror Rental Services',
+  BOOTH: 'Magic Mirror Booth',                 // the booth's name in contracts, invoices and the client portal
   REPLY_TO: 'inquiries@magicmirrorrentalservices.com',
-  PHONE: '(508) 410-8659',                     // shown on invoices (the website itself stays email-only)
+  PHONE: '(617) 249-4010',                     // shown on invoices (the website itself stays email-only)
   PORTAL_URL: 'https://www.magicmirrorrentalservices.com/booking/',
   FIRST_ID: 150,                               // new IDs start after this (BoothBook used up to 150)
   DEPOSIT: 250,
@@ -236,7 +237,7 @@ function takenDates_() {
 function price_(b, promo) {
   const items = [];
   if (has_(CONFIG.PRINTS, b.print)) items.push(CONFIG.PRINTS[b.print]);
-  if (has_(CONFIG.PACKAGES, b.pkg)) items.push(['Mirror Me Booth - ' + CONFIG.PACKAGES[b.pkg][0], CONFIG.PACKAGES[b.pkg][1]]);
+  if (has_(CONFIG.PACKAGES, b.pkg)) items.push([CONFIG.BOOTH + ' - ' + CONFIG.PACKAGES[b.pkg][0], CONFIG.PACKAGES[b.pkg][1]]);
   (b.times || []).forEach(t => { if (has_(CONFIG.TIMES, t)) items.push(CONFIG.TIMES[t]); });
   const miles = Math.max(0, parseFloat(b.miles) || 0);
   const fee = Math.round(Math.max(0, miles - CONFIG.FREE_MILES) * CONFIG.PER_MILE * 100) / 100;
@@ -583,7 +584,7 @@ function bookingView_(r) {
   const g = c => r[c - 1];
   const items = [];
   const byName = (tbl, name) => Object.keys(tbl).find(k => tbl[k][0] === name);
-  const pk = byName(CONFIG.PACKAGES, g(COL.PKG)); if (pk) items.push(['Mirror Me Booth - ' + CONFIG.PACKAGES[pk][0], CONFIG.PACKAGES[pk][1]]);
+  const pk = byName(CONFIG.PACKAGES, g(COL.PKG)); if (pk) items.push([CONFIG.BOOTH + ' - ' + CONFIG.PACKAGES[pk][0], CONFIG.PACKAGES[pk][1]]);
   const pr = byName(CONFIG.PRINTS, g(COL.PRINT)); if (pr) items.push(CONFIG.PRINTS[pr]);
   String(g(COL.XTIME) || '').split(', ').filter(String).forEach(n => { const t = byName(CONFIG.TIMES, n); if (t) items.push(CONFIG.TIMES[t]); });
   if (Number(g(COL.FEE)) > 0) items.push(['Travel', Number(g(COL.FEE))]);
@@ -662,7 +663,18 @@ function findRow_(id, ln) {
 }
 
 // The contract wording is Magic Mirror Rental Services' existing BoothBook contract.
+// Contracts signed before the Mirror Air switch named the old booth. Keep showing those exactly as they were signed.
+const BOOTH_RENAMED = new Date('2026-12-23T08:30:00-05:00');
+function boothName_(r) {
+  const signed = r[COL.SIGNED_AT - 1];
+  return signed && new Date(signed) < BOOTH_RENAMED ? 'Mirror Me Booth' : CONFIG.BOOTH;
+}
+
+// The space we ask for went from 12' x 12' to 8' x 8' with the Mirror Air. Earlier signed contracts keep the old wording.
+const SPACE_CHANGED = new Date('2026-12-23T09:30:00-05:00');
+
 function contractHtml_(r, signedOn) {
+  const signed = r[COL.SIGNED_AT - 1], oldSpace = signed && new Date(signed) < SPACE_CHANGED;
   const g = c => esc_(r[c - 1]);
   const B = CONFIG.BUSINESS, client = g(COL.FN) + ' ' + g(COL.LN);
   const date = esc_(fmtDate_(r[COL.DATE - 1]));
@@ -670,7 +682,7 @@ function contractHtml_(r, signedOn) {
 <h1>${B} Contract</h1>
 <p>The following Contract and its terms will set forth an agreement between <b><i>${B}</i></b> (Provider) and <b><i>${client}</i></b> (Client) on <b><i>${esc_(signedOn)}</i></b>, for photo booth services for <b><i>${g(COL.EVNAME)}</i></b> taking place at <b><i>${g(COL.VADDR)}</i></b>. This written Contract sets forth the full, written intention of both parties and supersedes all other written and/or oral agreements between the parties.</p>
 <h2>1. Service Period</h2>
-<p>The service period will be <b><i>from ${g(COL.START)} to ${g(COL.END) || 'the agreed end time'}</i></b> on <b><i>${date}</i></b>. Provider agrees to have <b><i>Mirror Me Booth</i></b> operational for a minimum of 80% during this period; occasionally, operations may need to be interrupted for maintenance of the Photo Booth. Provider will arrive at a minimum of 60 minutes before the event start time to setup and 30 minutes after the event end time to properly pack up.</p>
+<p>The service period will be <b><i>from ${g(COL.START)} to ${g(COL.END) || 'the agreed end time'}</i></b> on <b><i>${date}</i></b>. Provider agrees to have <b><i>${boothName_(r)}</i></b> operational for a minimum of 80% during this period; occasionally, operations may need to be interrupted for maintenance of the Photo Booth. Provider will arrive at a minimum of 60 minutes before the event start time to setup and 30 minutes after the event end time to properly pack up.</p>
 <p>Use of Service will commence at the agreed time and finish at the agreed time unless due to technical difficulties on our behalf during the service period. If your event simply starts late or runs late, our Term of Service will still be from the agreed times unless we agree to provide additional hours as per our additions.</p>
 <h2>2. Payment</h2>
 <p>A non-refundable reservation fee in the amount of <b>$${CONFIG.DEPOSIT}</b> is due upon signing of this Contract. The remaining amount is <b>due 14 days in advance</b> of the Client's Event. If there is 14 days or less before the Event, payment in full will be required at booking. If the operator uses the equipment for a time period in excess of the Service period agreed to in the invoice, the overage in rental time will be billed to the operator at the rates listed on our online booking system. Payment for any overage in time must be paid before additional hours are provided. Client agrees that in addition to any and all other legal rights and remedies <b><i>${B}</i></b> may have, <b><i>${client}</i></b> will pay a $50.00 fee for any and all returned checks which Client may write to Provider as payment for any Service provided.</p>
@@ -679,7 +691,7 @@ function contractHtml_(r, signedOn) {
 <p>It is Client's responsibility to ensure that the venue has agreed for Provider to be in attendance at their venue and at the agreed time. This also includes ensuring that there is access to enter the venue and sufficient space to properly setup Provider's equipment.</p>
 <p>It is Client's responsibility to inform the Provider of any circumstances that may make setting up take longer, these may include but are not exhaustive to; going upstairs, a long distance from unloading area to set-up area, restricted access. If the Provider is not aware of these and the set-up takes longer than normal the Service period may be affected.</p>
 <h2>4. Tables, Space &amp; Power for Photo Booth</h2>
-<p>Our Magic Mirror Photo booth requires 12' x 12' operational space. If the booth is placed outdoors, Client shall provide an overhead shelter for the photo booth and sufficient protection from the elements. Client is responsible for providing power for the photo booth (120 Volt, 3 prong standard power outlet), Wi-Fi Network Connection, a table with two chairs, and approximately 10 feet of space in front of the booth. <b><i>${B}</i></b> reserves the right, in good faith, to cease the operation should the weather pose a potential danger to our personnel, the equipment, or guests. Since safety is paramount in all decisions, Provider's compensation will not be affected if the operation is ended.</p>
+<p>Our Magic Mirror Photo booth requires ${oldSpace ? "12' x 12'" : "8' x 8'"} operational space. If the booth is placed outdoors, Client shall provide an overhead shelter for the photo booth and sufficient protection from the elements. Client is responsible for providing power for the photo booth (120 Volt, 3 prong standard power outlet), Wi-Fi Network Connection, ${oldSpace ? 'a table with two chairs, and approximately 10 feet of space in front of the booth' : 'and a table with two chairs'}. <b><i>${B}</i></b> reserves the right, in good faith, to cease the operation should the weather pose a potential danger to our personnel, the equipment, or guests. Since safety is paramount in all decisions, Provider's compensation will not be affected if the operation is ended.</p>
 <h2>5. Date Changes &amp; Cancellations</h2>
 <p>Any request for a date change must be made in writing at least thirty days in advance of the original event date. Change is subject to photo booth availability and receipt of a new Service Contract. If there is no availability for the alternate date, the non-refundable reservation fee shall be forfeited and the event cancelled. If the event is cancelled for any reason, the non-refundable reservation fee is forfeited.</p>
 <h2>6. Force Majeure Event</h2>
@@ -2377,7 +2389,8 @@ const AUTOMATIONS = {
    Two days after an event marked Completed, the client gets a thank-you email with their own 15% off code
    for their next event (one use, expires exactly one year after it is made) and a request for a Google review.
    The code is a thank-you to every client and never depends on leaving a review: Google, Yelp and the FTC
-   don't allow rewards for reviews. Seven business days later, one follow-up reminder goes out. */
+   don't allow rewards for reviews. Seven business days later, one follow-up reminder goes out,
+   unless Google has already told us that client left a review. */
 const THANKS = { percent: 15, note: id => `Thank-you code, booking #${id}` };
 const reviewUrl_ = () => CONFIG.REVIEW_URL || 'https://www.google.com/search?q=' + encodeURIComponent(CONFIG.BUSINESS + ' reviews');
 
@@ -2436,6 +2449,29 @@ function reviewFollowUpEmail_(r) {
     `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`;
 }
 
+// True when Google has emailed us that this client left a review, so the follow-up reminder can be skipped.
+// The first and last name both have to match the booking, and the review has to come after the event.
+// A review under a nickname or someone else's name isn't matched, and that client just gets the reminder.
+let reviewers__ = null;
+function hasReviewed_(r) {
+  const words = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '')
+    .split(/[^\p{L}\p{N}]+/u).filter(String);
+  if (!reviewers__) {
+    reviewers__ = [];
+    try {
+      GmailApp.search('in:anywhere from:businessprofile-noreply@google.com subject:"left a review" newer_than:60d', 0, 100).forEach(th => th.getMessages().forEach(msg => {
+        // This inbox also gets review alerts for other businesses.
+        if (!/businessprofile-noreply@google\.com>?$/i.test(msg.getFrom()) || !String(msg.getSubject()).endsWith(` left a review for ${CONFIG.BUSINESS}`)) return;
+        const lines = msg.getPlainBody().split(/\r?\n/).map(l => l.trim()), at = lines.findIndex(l => /^Read review\b/i.test(l));
+        const name = at < 0 ? '' : lines.slice(at + 1).find(l => l && !/^[<(]?https?:/i.test(l));   // the full name is the line under the "Read review" link
+        if (name) reviewers__.push({ name: words(name), day: dayNum_(new Date(msg.getDate().getTime())) });
+      }));
+    } catch (e) { Logger.log('Review check: ' + e); }
+  }
+  const fn = words(r[COL.FN - 1]), ln = words(r[COL.LN - 1]), ev = dayNum_(r[COL.DATE - 1]);
+  return fn.length > 0 && ln.length > 0 && reviewers__.some(v => v.day >= ev && v.name[0] === fn[0] && ln.every(w => v.name.slice(1).includes(w)));
+}
+
 function autoLog_() {
   const ss = SpreadsheetApp.getActive();
   let sh = ss.getSheetByName('Automation Log');
@@ -2489,7 +2525,7 @@ function arrivalEmail_(r) {
     eSub_('Before we get there') +
     `<ul style="margin:0 0 20px;padding-left:20px">` +
       [`Let your venue know we arrive at ${esc_(arrive)}, so we can get in and unload.`,
-       'Please save us a spot with a standard outlet, a table with two chairs and about 10 feet of open space in front of the mirror.',
+       'Please save us an 8 by 8 foot space with a standard outlet and a table with two chairs.',
        'Have the Wi-Fi name and password handy so guests can text and email their photos.'].map(x => `<li style="margin:0 0 8px">${x}</li>`).join('') +
     `</ul>` +
     (needDetails ? eP_(`We don't have your on-site contact yet. Please confirm your event details today so we know who to find when we arrive.`) : '') +
@@ -2590,7 +2626,7 @@ function dueReminders_() {
     const asked = sent[id + '|review'];
     if (AUTOMATIONS.reviewFollowUp && asked && status === 'Completed') {
       const bd = businessDays_(asked, today);
-      if (bd >= 7 && bd <= 12)
+      if (bd >= 7 && bd <= 12 && !hasReviewed_(r))
         add(r, 'review2', client, `${r[COL.FN - 1]}, we'd love to hear about your event`, reviewFollowUpEmail_(r),
           { plainSubject: true, code: true, pre: 'Could you share a few words about your event? It takes about a minute and means a lot to us.' });
     }
@@ -2742,7 +2778,7 @@ const PHOTO_OK = /\.(jpe?g|png|gif|webp|heic|heif)$/i;
 
 // What to load for an event, built from what the client booked. Edit the wording here.
 const PACKING = {
-  base: ['Magic mirror booth in its road case', 'Camera, battery and charger', 'Printer and 2 rolls of 4x6 print paper',
+  base: ['Magic mirror booth in its padded case, with the hand truck', 'Camera, battery and charger', 'Printer and 2 rolls of 4x6 print paper',
     'Props box', 'Extension cord, power strip and gaffer tape', 'Microfiber cloth for the mirror'],
   gold: ['Photo booth backdrop and stand', "USB drive for the client's photos"],
   silver: ["USB drive for the client's photos"],

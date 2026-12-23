@@ -176,7 +176,7 @@ async function shrink(file){
 
 /* ---------- sample data for previews (?demo on localhost / pages.dev) ---------- */
 function demoData(){
-  const pk=["Magic mirror booth in its road case","Camera, battery and charger","Printer and 2 rolls of 4x6 print paper","Props box","Extension cord, power strip and gaffer tape","Microfiber cloth for the mirror","Photo booth backdrop and stand","USB drive for the client's photos"];
+  const pk=["Magic mirror booth in its padded case, with the hand truck","Camera, battery and charger","Printer and 2 rolls of 4x6 print paper","Props box","Extension cord, power strip and gaffer tape","Microfiber cloth for the mirror","Photo booth backdrop and stand","USB drive for the client's photos"];
   return {me:{name:"Jonah Simon",email:"jonah@example.com"},today:"06/14/2027",
     events:[
       {id:162,date:"05/31/2027",dayText:"Mon, May 31",until:-14,status:"Completed",evName:"Rivera Sweet 16",type:"Birthday",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",vName:"Lombardo's",vAddr:"6 Billings St, Randolph 02368",pkg:"Silver Package",print:"Template Design Print-out",xtime:"",template:"Echo",guests:"120",contact:"Ana Rivera",contactPhone:"(617) 555-0199",setupNotes:"",teamNotes:"",others:[],pay:140,reply:"Confirmed",arrived:"4:52 pm",setup:"5:31 pm",done:"10:44 pm",photo:true,packList:pk.slice(0,6).concat(pk[7]),packed:[0,1,2,3,4,5,6],report:{prints:"188",paper:"Half a roll",issues:"",restock:"",at:"05/31/2027 10:52 PM"},paid:""},

@@ -293,7 +293,7 @@ if(!S.demo) fetch("/api/config").then(r=>r.ok?r.json():{}).then(c=>{
 /* ===== Totals ===== */
 function lineItems(){
   const items=[];
-  if(S.pkg){ const p=CFG.packages.find(p=>p.id===S.pkg); items.push(["Mirror Me Booth - "+p.name,p.price]); }
+  if(S.pkg){ const p=CFG.packages.find(p=>p.id===S.pkg); items.push(["Magic Mirror Booth - "+p.name,p.price]); }
   if(S.print){ const x=CFG.prints.find(p=>p.id===S.print); items.push([x.name,x.price]); }
   CFG.times.filter(t=>S.times.has(t.id)).forEach(t=>items.push([t.name,t.price]));
   const off=promoOff(items.reduce((s,i)=>s+i[1],0));
@@ -357,7 +357,7 @@ function missing(step){
     else if(!$(id).value.trim() || (id==="email" && !/^\S+@\S+\.\S+$/.test($(id).value.trim()))) m.push(id); }));
   return m;
 }
-const shortName=n=>String(n).replace("Mirror Me Booth - ","").replace(" Print-out"," print").replace(/^Additional Time \((.+?)\)$/,(m,t)=>"Extra time, "+t.replace("2 hour","2 hours")).replace(/^Travel$/,"Travel fee");
+const shortName=n=>String(n).replace(/^(Magic Mirror|Mirror Me) Booth - /,"").replace(" Print-out"," print").replace(/^Additional Time \((.+?)\)$/,(m,t)=>"Extra time, "+t.replace("2 hour","2 hours")).replace(/^Travel$/,"Travel fee");
 function refresh(){ drawPkgs(); drawExtras(); drawTip(); drawPay(); refreshLight(); }
 // cheap update while typing: totals and checks only, no card redraw
 function refreshLight(){
@@ -1017,6 +1017,6 @@ async function startTip(amount,btn){
    to the booking system. Never runs on the live domain. ===== */
 if(/\.pages\.dev$|^localhost$|^127\./.test(location.hostname) && new URLSearchParams(location.search).get("demo")){
   S.demo=true;
-  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Mirror Me Booth - Silver Package",850],["Custom Design Print-out",75],["Additional Time (1 hour)",100],["Travel",12.75]],total:1037.75,paid:250,created:"12/02/2026 9:15 PM EST",payments:[{date:"12/02/2026",method:"Card (online)",amount:250}],tip:0,signedAt:"demo"},false);
+  renderPortal({id:"DEMO",key:"demo",date:"06/14/2027",start:"6:00 PM",end:"10:00 PM",arrive:"5:00 PM",depart:"10:30 PM",evName:"Sample wedding",vName:"Sample venue",vAddr:"Boston, MA",vZip:"",status:"Booked",fn:"Sample",ln:"Client",email:"",phone:"",items:[["Magic Mirror Booth - Silver Package",850],["Custom Design Print-out",75],["Additional Time (1 hour)",100],["Travel",12.75]],total:1037.75,paid:250,created:"12/02/2026 9:15 PM EST",payments:[{date:"12/02/2026",method:"Card (online)",amount:250}],tip:0,signedAt:"demo"},false);
   const t=new URLSearchParams(location.search).get("demo"); if(TABS.some(x=>x[0]===t)) selectTab(t);
 }
