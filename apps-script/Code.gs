@@ -26,7 +26,7 @@ const CONFIG = {
   PER_MILE: 0.85,
   TZ: 'America/New_York',
   // Where the "Leave a Google review" button goes. Paste your Google Business Profile's "Ask for reviews" link here.
-  REVIEW_URL: '',
+  REVIEW_URL: 'https://g.page/r/CW5vh_8SiGY7EBM/review',
   PACKAGES: { bronze: ['Bronze Package', 650], silver: ['Silver Package', 850], gold: ['Gold Package', 1100] },
   PRINTS:   { tpl: ['Template Design Print-out', 0], cus: ['Custom Design Print-out', 75] },
   STAFF:    [{ name: 'Lans', email: 'lanspowelljr@gmail.com' }, { name: 'Jonah Simon', email: '' }],  // only copied to the new Team tab the first time; edit the team in the Dashboard
