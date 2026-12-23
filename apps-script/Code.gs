@@ -2368,6 +2368,7 @@ const AUTOMATIONS = {
   ownerHeadsUp: true,       // you: event reminders 8 and 2 days before
   reviewRequest: true,      // client: thank-you + 15% code for next time + review request, 2 days after a Completed event
   reviewFollowUp: true,     // client: one gentle reminder 7 business days after the review request
+  reviewOutreach: true,     // past clients: one-time Google review request, from the "Review Outreach" tab
   unansweredNudge: true,    // you: one reminder for a client message still unanswered after 24 hours
   teamReminder: true        // team: the night before, arrival time, address, contact and packing list for each worker on the event
 };
@@ -2628,7 +2629,62 @@ function runAutomations() {
         isOwner ? {} : { replyTo: CONFIG.REPLY_TO }));
       log.appendRow([m.id, m.kind, new Date(), m.to]);
     });
+    try { sendReviewOutreach_(); } catch (e) { Logger.log('Review outreach: ' + e); }
   } finally { lock.releaseLock(); }
+}
+
+/* ---------------- One-time review request to past clients ----------------
+   The "Review Outreach" tab has one row per past client. Each weekday morning, rows whose Send on date
+   (MM/dd/yyyy) has arrived get one email, up to OUTREACH_PER_DAY, and the Sent column is filled in.
+   A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
+   Everyone is asked the same way and nothing is offered in return: Google doesn't allow rewards for reviews. */
+const OUTREACH_PER_DAY = 15;
+const OUTREACH_HEAD = ['Send on', 'Greeting', 'Name', 'Email', 'Event', 'Event month', 'Booking ID', 'Sent', 'Notes'];
+const OR = { ON: 0, HI: 1, NAME: 2, EMAIL: 3, EVENT: 4, MONTH: 5, ID: 6, SENT: 7 };
+
+function outreachEmail_(r) {
+  return eHead_('A quick favor', `Hi ${esc_(r[OR.HI])},`, `Thank you for having the Magic Mirror at ${esc_(r[OR.EVENT])} in ${esc_(r[OR.MONTH])}.`) +
+    eP_('Our Google page is new, and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.') +
+    emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
+    eSmall_('Google will ask you to sign in to a Google account first.') +
+    eSmall_("If there is anything you'd rather tell us directly, just reply to this email. If you'd prefer not to get emails like this, reply and let us know.") +
+    `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
+}
+
+// The rows to email today, as [{ row, r }]. Nothing on weekends, and never more than the daily limit.
+function dueOutreach_(rows, today) {
+  const wd = (today + 4) % 7;   // day 0 (1 Jan 1970) was a Thursday
+  if (wd === 0 || wd === 6) return [];
+  const sentToday = rows.filter(r => r[OR.SENT] && dayNum_(r[OR.SENT]) === today).length;
+  return rows.map((r, i) => ({ row: i + 2, r }))
+    .filter(x => { const on = dayNum_(x.r[OR.ON]); return on !== null && on <= today && !x.r[OR.SENT] && /^\S+@\S+\.\S+$/.test(String(x.r[OR.EMAIL]).trim()); })
+    .slice(0, Math.max(0, OUTREACH_PER_DAY - sentToday));
+}
+
+function outreachRows_() {
+  const sh = sheet_('Review Outreach');
+  return sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, OUTREACH_HEAD.length).getValues() : [];
+}
+
+// Runs inside runAutomations, which already holds the script lock.
+function sendReviewOutreach_() {
+  if (!AUTOMATIONS.reviewOutreach) return;
+  const sh = sheet_('Review Outreach');
+  dueOutreach_(outreachRows_(), dayNum_(new Date())).forEach(({ row, r }) => {
+    const cell = sh.getRange(row, OR.SENT + 1);
+    cell.setValue(new Date()); SpreadsheetApp.flush();   // marked first, so nobody can be emailed twice
+    try {
+      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'How was the Magic Mirror at your event?', htmlBody: outreachEmail_(r),
+        preheader: 'Could you share a few words about your event? It takes about a minute.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
+    } catch (e) { cell.setValue('Failed: ' + e); }
+  });
+}
+
+// Run from the editor to see who is next, without sending anything.
+function previewReviewOutreach() {
+  const rows = outreachRows_(), due = dueOutreach_(rows, dayNum_(new Date()));
+  Logger.log(`${rows.filter(r => !r[OR.SENT] && dayNum_(r[OR.ON]) !== null).length} waiting, ${rows.filter(r => r[OR.SENT]).length} sent, ${due.length} due today` +
+    due.map(x => `\n${x.r[OR.EMAIL]}: ${x.r[OR.EVENT]}`).join(''));
 }
 
 function previewAutomations() {
