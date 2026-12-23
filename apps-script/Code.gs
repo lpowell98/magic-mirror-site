@@ -2388,7 +2388,8 @@ const AUTOMATIONS = {
    Two days after an event marked Completed, the client gets a thank-you email with their own 15% off code
    for their next event (one use, expires exactly one year after it is made) and a request for a Google review.
    The code is a thank-you to every client and never depends on leaving a review: Google, Yelp and the FTC
-   don't allow rewards for reviews. Seven business days later, one follow-up reminder goes out. */
+   don't allow rewards for reviews. Seven business days later, one follow-up reminder goes out,
+   unless Google has already told us that client left a review. */
 const THANKS = { percent: 15, note: id => `Thank-you code, booking #${id}` };
 const reviewUrl_ = () => CONFIG.REVIEW_URL || 'https://www.google.com/search?q=' + encodeURIComponent(CONFIG.BUSINESS + ' reviews');
 
@@ -2445,6 +2446,29 @@ function reviewFollowUpEmail_(r) {
     eSmall_('Expires {{EXPIRES}}. Enter it on the booking page when you book.') +
     eSmall_(`Already left a review? Thank you so much. You can ignore this email.`) +
     `<p style="margin:28px 0 0">Thanks again,<br><b>The Magic Mirror team</b></p>`;
+}
+
+// True when Google has emailed us that this client left a review, so the follow-up reminder can be skipped.
+// The first and last name both have to match the booking, and the review has to come after the event.
+// A review under a nickname or someone else's name isn't matched, and that client just gets the reminder.
+let reviewers__ = null;
+function hasReviewed_(r) {
+  const words = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '')
+    .split(/[^\p{L}\p{N}]+/u).filter(String);
+  if (!reviewers__) {
+    reviewers__ = [];
+    try {
+      GmailApp.search('in:anywhere from:businessprofile-noreply@google.com subject:"left a review" newer_than:60d', 0, 100).forEach(th => th.getMessages().forEach(msg => {
+        // This inbox also gets review alerts for other businesses.
+        if (!/businessprofile-noreply@google\.com>?$/i.test(msg.getFrom()) || !String(msg.getSubject()).endsWith(` left a review for ${CONFIG.BUSINESS}`)) return;
+        const lines = msg.getPlainBody().split(/\r?\n/).map(l => l.trim()), at = lines.findIndex(l => /^Read review\b/i.test(l));
+        const name = at < 0 ? '' : lines.slice(at + 1).find(l => l && !/^[<(]?https?:/i.test(l));   // the full name is the line under the "Read review" link
+        if (name) reviewers__.push({ name: words(name), day: dayNum_(new Date(msg.getDate().getTime())) });
+      }));
+    } catch (e) { Logger.log('Review check: ' + e); }
+  }
+  const fn = words(r[COL.FN - 1]), ln = words(r[COL.LN - 1]), ev = dayNum_(r[COL.DATE - 1]);
+  return fn.length > 0 && ln.length > 0 && reviewers__.some(v => v.day >= ev && v.name[0] === fn[0] && ln.every(w => v.name.slice(1).includes(w)));
 }
 
 function autoLog_() {
@@ -2601,7 +2625,7 @@ function dueReminders_() {
     const asked = sent[id + '|review'];
     if (AUTOMATIONS.reviewFollowUp && asked && status === 'Completed') {
       const bd = businessDays_(asked, today);
-      if (bd >= 7 && bd <= 12)
+      if (bd >= 7 && bd <= 12 && !hasReviewed_(r))
         add(r, 'review2', client, `${r[COL.FN - 1]}, we'd love to hear about your event`, reviewFollowUpEmail_(r),
           { plainSubject: true, code: true, pre: 'Could you share a few words about your event? It takes about a minute and means a lot to us.' });
     }
