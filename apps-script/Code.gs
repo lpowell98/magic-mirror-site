@@ -664,7 +664,7 @@ function findRow_(id, ln) {
 
 // The contract wording is Magic Mirror Rental Services' existing BoothBook contract.
 // Contracts signed before the Mirror Air switch named the old booth. Keep showing those exactly as they were signed.
-const BOOTH_RENAMED = new Date('2026-12-23T00:00:00-05:00');
+const BOOTH_RENAMED = new Date('2026-12-23T08:30:00-05:00');
 function boothName_(r) {
   const signed = r[COL.SIGNED_AT - 1];
   return signed && new Date(signed) < BOOTH_RENAMED ? 'Mirror Me Booth' : CONFIG.BOOTH;
