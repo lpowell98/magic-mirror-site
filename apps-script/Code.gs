@@ -19,7 +19,7 @@ const CONFIG = {
   BUSINESS: 'Magic Mirror Rental Services',
   BOOTH: 'Magic Mirror Booth',                 // the booth's name in contracts, invoices and the client portal
   REPLY_TO: 'inquiries@magicmirrorrentalservices.com',
-  PHONE: '(508) 410-8659',                     // shown on invoices (the website itself stays email-only)
+  PHONE: '(617) 249-4010',                     // shown on invoices (the website itself stays email-only)
   PORTAL_URL: 'https://www.magicmirrorrentalservices.com/booking/',
   FIRST_ID: 150,                               // new IDs start after this (BoothBook used up to 150)
   DEPOSIT: 250,
