@@ -670,7 +670,11 @@ function boothName_(r) {
   return signed && new Date(signed) < BOOTH_RENAMED ? 'Mirror Me Booth' : CONFIG.BOOTH;
 }
 
+// The space we ask for went from 12' x 12' to 8' x 8' with the Mirror Air. Earlier signed contracts keep the old wording.
+const SPACE_CHANGED = new Date('2026-12-23T09:30:00-05:00');
+
 function contractHtml_(r, signedOn) {
+  const signed = r[COL.SIGNED_AT - 1], oldSpace = signed && new Date(signed) < SPACE_CHANGED;
   const g = c => esc_(r[c - 1]);
   const B = CONFIG.BUSINESS, client = g(COL.FN) + ' ' + g(COL.LN);
   const date = esc_(fmtDate_(r[COL.DATE - 1]));
@@ -687,7 +691,7 @@ function contractHtml_(r, signedOn) {
 <p>It is Client's responsibility to ensure that the venue has agreed for Provider to be in attendance at their venue and at the agreed time. This also includes ensuring that there is access to enter the venue and sufficient space to properly setup Provider's equipment.</p>
 <p>It is Client's responsibility to inform the Provider of any circumstances that may make setting up take longer, these may include but are not exhaustive to; going upstairs, a long distance from unloading area to set-up area, restricted access. If the Provider is not aware of these and the set-up takes longer than normal the Service period may be affected.</p>
 <h2>4. Tables, Space &amp; Power for Photo Booth</h2>
-<p>Our Magic Mirror Photo booth requires 12' x 12' operational space. If the booth is placed outdoors, Client shall provide an overhead shelter for the photo booth and sufficient protection from the elements. Client is responsible for providing power for the photo booth (120 Volt, 3 prong standard power outlet), Wi-Fi Network Connection, a table with two chairs, and approximately 10 feet of space in front of the booth. <b><i>${B}</i></b> reserves the right, in good faith, to cease the operation should the weather pose a potential danger to our personnel, the equipment, or guests. Since safety is paramount in all decisions, Provider's compensation will not be affected if the operation is ended.</p>
+<p>Our Magic Mirror Photo booth requires ${oldSpace ? "12' x 12'" : "8' x 8'"} operational space. If the booth is placed outdoors, Client shall provide an overhead shelter for the photo booth and sufficient protection from the elements. Client is responsible for providing power for the photo booth (120 Volt, 3 prong standard power outlet), Wi-Fi Network Connection, ${oldSpace ? 'a table with two chairs, and approximately 10 feet of space in front of the booth' : 'and a table with two chairs'}. <b><i>${B}</i></b> reserves the right, in good faith, to cease the operation should the weather pose a potential danger to our personnel, the equipment, or guests. Since safety is paramount in all decisions, Provider's compensation will not be affected if the operation is ended.</p>
 <h2>5. Date Changes &amp; Cancellations</h2>
 <p>Any request for a date change must be made in writing at least thirty days in advance of the original event date. Change is subject to photo booth availability and receipt of a new Service Contract. If there is no availability for the alternate date, the non-refundable reservation fee shall be forfeited and the event cancelled. If the event is cancelled for any reason, the non-refundable reservation fee is forfeited.</p>
 <h2>6. Force Majeure Event</h2>
@@ -2496,7 +2500,7 @@ function arrivalEmail_(r) {
     eSub_('Before we get there') +
     `<ul style="margin:0 0 20px;padding-left:20px">` +
       [`Let your venue know we arrive at ${esc_(arrive)}, so we can get in and unload.`,
-       'Please save us a spot with a standard outlet, a table with two chairs and about 10 feet of open space in front of the mirror.',
+       'Please save us an 8 by 8 foot space with a standard outlet and a table with two chairs.',
        'Have the Wi-Fi name and password handy so guests can text and email their photos.'].map(x => `<li style="margin:0 0 8px">${x}</li>`).join('') +
     `</ul>` +
     (needDetails ? eP_(`We don't have your on-site contact yet. Please confirm your event details today so we know who to find when we arrive.`) : '') +
