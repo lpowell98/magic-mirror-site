@@ -192,10 +192,15 @@ function attSetup(id){
   drop.ondrop=e=>{ e.preventDefault(); drop.classList.remove("over"); if(e.dataTransfer&&e.dataTransfer.files.length) attAdd(id,e.dataTransfer.files); };
   attDraw(id);
 }
+// "Clear" (Dashboard): items hidden for everyone until their sig changes (a new message, a new amount due…)
+const isCleared=(k,sig)=>!!(D.cleared&&Object.prototype.hasOwnProperty.call(D.cleared,k)&&D.cleared[k]===String(sig));
+async function clearItems(items,undo,btn){ if(btn) btn.disabled=true;
+  try{ setData(await run("adminClear",items,!!undo)); toast(undo?"Brought back":items.length>1?"Cleared":"Cleared"); }catch(e){ fail(e); if(btn) btn.disabled=false; } }
 function convos(){
   const m={}; D.messages.filter(isTalk).forEach(x=>{ (m[x.id]=m[x.id]||[]).push(x); });
   return Object.keys(m).map(id=>{ const list=m[id].sort((a,b)=>a.ts-b.ts); const last=list[list.length-1];
-    return { id:Number(id), list, last, needs:last.from==="Client" }; }).sort((a,b)=>(b.needs-a.needs)||(b.last.ts-a.last.ts));
+    const asked=last.from==="Client", done=asked&&isCleared("msg:"+id,last.ts);
+    return { id:Number(id), list, last, needs:asked&&!done, done }; }).sort((a,b)=>(b.needs-a.needs)||(b.last.ts-a.last.ts));
 }
 const byId=id=>D.bookings.find(b=>b.id===Number(id));
 const daysTo=b=>Math.round((fromKey(key(b.date))-fromKey(today()))/864e5);
@@ -253,20 +258,26 @@ $("qPayForm").onsubmit=async e=>{ e.preventDefault(); const id=Number(e.target.d
 
 /* ---------- overview ---------- */
 // Collects every open issue per upcoming booking, so each booking shows once with tags.
+// Each tag: [class, label, kind, sig]. Cleared tags go to issues.hidden so they can be brought back.
 function issues(){
-  const wait=waiting(), out=[];
+  const out=[], cs={}; out.hidden=[];
+  convos().forEach(c=>cs[c.id]=c);
+  const push=(b,all,score,d)=>{ const keep=[], gone=[];
+    all.forEach(x=>(isCleared(x[2]+":"+b.id,x[3])?gone:keep).push(x));
+    if(keep.length) out.push({b,t:keep,score,d}); if(gone.length) out.hidden.push({b,t:gone,d}); };
   upcoming().forEach(b=>{
-    const t=[], d=daysTo(b); let score=1000-d;
-    if(wait.has(b.id)){ t.push(["msg","Message waiting"]); score+=2000; }
-    if(b.status==="Unconfirmed") t.push(["","Not confirmed"]);
-    if(!b.signedAt && !/imported/i.test(b.notes)) t.push(["","Contract not signed"]);
-    if(bal(b)>0 && d<=14){ t.push(["hot",`${money(bal(b))} due`]); score+=500; }
-    if(!b.staff && d<=21) t.push([d<=7?"hot":"","No staff"]);
+    const d=daysTo(b);
+    const all=[]; let score=1000-d;
+    const c=cs[b.id]; if(c&&(c.needs||c.done)){ all.push(["msg","Message waiting","msg",c.last.ts]); if(c.needs) score+=2000; }
+    if(b.status==="Unconfirmed") all.push(["","Not confirmed","unconf",1]);
+    if(!b.signedAt && !/imported/i.test(b.notes)) all.push(["","Contract not signed","contract",1]);
+    if(bal(b)>0 && d<=14){ all.push(["hot",`${money(bal(b))} due`,"due",bal(b)]); score+=500; }
+    if(!b.staff && d<=21) all.push([d<=7?"hot":"","No staff","staff",d<=7?"hot":"soon"]);
     if(d<=7) score+=800;
-    if(t.length) out.push({b,t,score,d});
+    push(b,all,score,d);
   });
   // a message on a past or unknown booking still needs a reply
-  convos().filter(c=>c.needs&&!out.some(x=>x.b.id===c.id)).forEach(c=>{ const b=byId(c.id); if(b) out.push({b,t:[["msg","Message waiting"]],score:3000,d:daysTo(b)}); });
+  convos().filter(c=>c.needs&&!out.some(x=>x.b.id===c.id)).forEach(c=>{ const b=byId(c.id); if(b) push(b,[["msg","Message waiting","msg",c.last.ts]],3000,daysTo(b)); });
   return out.sort((a,b)=>b.score-a.score);
 }
 function drawOverview(){
@@ -281,12 +292,17 @@ function drawOverview(){
   ].map(([v,l,c])=>`<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
   const list=issues();
   $("attnCount").textContent=list.length?`${list.length} booking${list.length===1?"":"s"}`:"";
+  const enc=(b,t)=>esc(JSON.stringify(t.map(x=>({key:x[2]+":"+b.id,sig:x[3]}))));
   $("attnList").innerHTML=list.slice(0,10).map(({b,t,d})=>rowHtml(b,"",{
-    soon:inDays(d), focus:t.some(x=>x[0]==="msg")?"msgs":"", pill:false,
+    soon:inDays(d), focus:t.some(x=>x[2]==="msg")?"msgs":"", pill:false,
     tags:`<span class="tags">${t.map(([c,l])=>`<span class="tag ${c}">${esc(l)}</span>`).join("")}</span>`,
-    actions:quick(b,{reply:t.some(x=>x[0]==="msg")})})).join("")||`<div class="empty">All caught up.</div>`;
+    actions:quick(b,{reply:t.some(x=>x[2]==="msg")})+`<button type="button" class="qa clr" data-clear="${enc(b,t)}" title="Hide these items until something changes">Clear</button>`})).join("")||`<div class="empty">All caught up.</div>`;
+  const hid=list.hidden||[];
+  $("attnHidden").innerHTML=hid.length?`<details><summary>Cleared (${hid.length})</summary>${hid.map(({b,t})=>`<div class="clrrow"><span>#${b.id} ${esc(b.evName||"")} · ${t.map(x=>esc(x[1])).join(", ")}</span><button type="button" class="qa clr" data-unclear="${enc(b,t)}">Bring back</button></div>`).join("")}</details>`:"";
+  $("attnHidden").querySelectorAll("[data-unclear]").forEach(btn=>btn.onclick=()=>clearItems(JSON.parse(btn.dataset.unclear),true,btn));
   $("nextList").innerHTML=up.slice(0,8).map(b=>rowHtml(b,`${b.start}–${b.end} · ${b.vName||b.vAddr}`,{soon:daysTo(b)<=7?inDays(daysTo(b)):""})).join("")||`<div class="empty">No upcoming events.</div>`;
   bindRows($("nextList")); bindRows($("attnList"));
+  $("attnList").querySelectorAll("[data-clear]").forEach(btn=>btn.onclick=e=>{ e.stopPropagation(); clearItems(JSON.parse(btn.dataset.clear),false,btn); });
 }
 
 /* ---------- bookings ---------- */
@@ -353,8 +369,10 @@ function drawMessages(){
   $("convList").innerHTML=cs.map(c=>{ const b=byId(c.id)||{id:c.id,evName:"Booking #"+c.id,fn:"",ln:"",date:"",status:""};
     return `<div class="row"><button type="button" class="rowmain" data-id="${c.id}" data-focus="msgs"><span class="when">${esc(c.last.at.split(" ")[0])}</span>
       <span class="what"><b>${esc((b.fn+" "+b.ln).trim()||"Client")} · #${c.id} ${esc(b.evName)}</b><small>${esc((c.last.from==="Client"?"":"You: ")+c.last.text)}</small></span>
-      ${c.needs?`<span class="pill s-Unconfirmed">Needs reply</span>`:""}</button></div>`; }).join("")||`<div class="empty">No messages yet. Clients can message you from their booking portal.</div>`;
+      ${c.needs?`<span class="pill s-Unconfirmed">Needs reply</span>`:c.done?`<span class="pill">Handled</span>`:""}</button>
+      ${c.needs?`<div class="side"><button type="button" class="qa clr" data-handled="${c.id}" data-ts="${c.last.ts}" title="No reply needed">Mark handled</button></div>`:""}</div>`; }).join("")||`<div class="empty">No messages yet. Clients can message you from their booking portal.</div>`;
   bindRows($("convList"));
+  $("convList").querySelectorAll("[data-handled]").forEach(btn=>btn.onclick=e=>{ e.stopPropagation(); clearItems([{key:"msg:"+btn.dataset.handled,sig:btn.dataset.ts}],false,btn); });
 }
 
 /* ---------- money ---------- */
@@ -453,6 +471,7 @@ function openBooking(id,keep,focus){
   const scroll=keep&&$("dscroll")?$("dscroll").scrollTop:0;
   const sched=(D.scheduled||[]).filter(m=>m.id===id&&!m.kind).sort((a,c)=>a.at-c.at);
   const recent=Date.now()-14*864e5, emSched=(D.scheduled||[]).filter(m=>m.id===id&&m.kind&&(m.status==="Scheduled"||m.at>recent)).sort((a,c)=>a.at-c.at);
+  const conv=convos().find(c=>c.id===id);
   const pays=D.payments.filter(p=>p.id===id), thread=D.messages.filter(m=>m.id===id).sort((a,c)=>a.ts-c.ts);
   const staff=b.staff.split(",").map(s=>s.trim()).filter(Boolean);
   const [y,m,d]=[D.today.slice(6),D.today.slice(0,2),D.today.slice(3,5)];
@@ -512,7 +531,7 @@ function openBooking(id,keep,focus){
       <div class="f"><label style="width:100%">Admin notes (only you)<textarea id="nAdmin" name="admin-notes">${esc(b.adminNotes)}</textarea></label>
       <label style="width:100%">Team notes (shown to your team in their portal and emails)<textarea id="nTeam" name="team-notes">${esc(b.teamNotes)}</textarea></label>
       <button type="button" class="btn" id="nSave">Save notes</button></div></div>
-    <div class="sec" id="msgs"><h3>Messages</h3>
+    <div class="sec" id="msgs"><h3>Messages</h3>${conv&&conv.needs?`<div class="handled"><span>Waiting for your reply.</span> <button type="button" class="qa clr" id="bHandled">Mark handled (no reply needed)</button></div>`:conv&&conv.done?`<div class="handled"><span>Marked handled.</span> <button type="button" class="qa clr" id="bUnhandled">Undo</button></div>`:""}
       <div class="thread">${thread.map(x=>!isTalk(x)?`<div class="mnote">✉ ${esc(x.text)} · ${esc(x.at)}</div>`
         :`<div class="bubble ${x.from==="Client"?"":"me"}"><small>${esc(x.from==="Client"?b.fn:"You")} · ${esc(x.at)}${x.via==="Email"?" · by email":x.via==="Scheduled"?" · scheduled":x.via==="Sheet"?" · from the sheet":""}</small>${esc(x.text)}${fileChips(x.files,true)}</div>`).join("")||`<div class="empty">No messages.</div>`}</div>
       ${sched.length?`<div class="sched"><h4>Scheduled</h4>${sched.map(m=>`<div class="bubble me later ${m.status!=="Scheduled"?"bad":""}"><small>${m.status==="Scheduled"?"Sends":esc(m.status)} · ${esc(etTime(m.at))}${m.note?" · "+esc(m.note):""}</small>${esc(m.text)}${fileChips(m.files,true)}
@@ -545,6 +564,8 @@ function openBooking(id,keep,focus){
   $("dscroll").scrollTop=scroll;
   if(focus==="msgs"){ $("msgs").scrollIntoView(); if(!keep) $("rText").focus({preventScroll:true}); } else if(!keep) $("dClose").focus();
   $("dClose").onclick=closeDrawer;
+  if($("bHandled")) $("bHandled").onclick=e=>clearItems([{key:"msg:"+id,sig:conv.last.ts}],false,e.currentTarget);
+  if($("bUnhandled")) $("bUnhandled").onclick=e=>clearItems([{key:"msg:"+id,sig:conv.last.ts}],true,e.currentTarget);
   document.querySelectorAll(".tplname").forEach(x=>x.onclick=()=>showTpl(x));
   $("bDelete").onclick=e=>{ const typed=prompt(`Delete booking #${id} (${b.fn} ${b.ln}, ${b.date}) for good?${b.paid?`\nIts ${money(b.paid)} in recorded payments will be removed too.`:""}\nThis cannot be undone. Type ${id} to confirm.`);
     if(typed===null) return; if(typed.trim()!==String(id)){ toast("Not deleted: the number didn't match"); return; }

@@ -1143,7 +1143,7 @@ function adminData() {
     .map(m => ({ row: m.row, id: m.id, at: m.at, atText: fmtStamp_(new Date(m.at)), text: m.text, status: m.status, note: m.note, kind: m.kind, files: m.files }));
   const prices = { packages: CONFIG.PACKAGES, prints: CONFIG.PRINTS, times: CONFIG.TIMES, freeMiles: CONFIG.FREE_MILES, perMile: CONFIG.PER_MILE };
   const tm = teamForAdmin_();
-  return { bookings, messages, payments, blocked, promos, prices, scheduled, staff: tm.team.filter(m => m.active).map(m => m.name), team: tm.team, crew: tm.crew,
+  return { bookings, messages, payments, blocked, promos, prices, scheduled, cleared: cleared_(), staff: tm.team.filter(m => m.active).map(m => m.name), team: tm.team, crew: tm.crew,
     statuses: ['Unconfirmed', 'Confirmed', 'Completed', 'Cancelled'], today: Utilities.formatDate(new Date(), CONFIG.TZ, 'MM/dd/yyyy') };
 }
 
@@ -1906,13 +1906,36 @@ function sendSheetRows_() {
 
 /* Daily (with the 9 AM automations): one reminder to you for each client message that has waited more than
    24 hours without a reply. Each waiting message is only nudged once. */
+/* "Clear" on the Dashboard: hides a Needs reply / Needs attention item for everyone signed in (stored in the
+   script property CLEARED as {key: sig}). An item comes back by itself when its sig changes, e.g. a new client
+   message (msg:<id> keeps the time of the last client message) or a different amount due. */
+function cleared_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('CLEARED') || '{}'); } catch (e) { return {}; }
+}
+function adminClear(items, undo) {
+  guard_();
+  return withLock_(() => {
+    const c = cleared_(), ids = {};
+    rows_().forEach(r => { if (r[0] !== '') ids[String(r[0])] = 1; });
+    (Array.isArray(items) ? items : []).slice(0, 50).forEach(it => {
+      const k = String(it && it.key || '').slice(0, 60);
+      if (!/^[a-z]+:\d+$/.test(k)) return;
+      if (undo) delete c[k]; else c[k] = String(it.sig == null ? '' : it.sig).slice(0, 40);
+    });
+    Object.keys(c).forEach(k => { if (!ids[k.split(':')[1]]) delete c[k]; });   // forget deleted bookings
+    PropertiesService.getScriptProperties().setProperty('CLEARED', JSON.stringify(c));
+    return adminData();
+  });
+}
+
 function nudgeUnanswered_() {
   if (!AUTOMATIONS.unansweredNudge) return;
-  const props = PropertiesService.getScriptProperties(), by = bookingRows_(), last = {};
+  const props = PropertiesService.getScriptProperties(), by = bookingRows_(), last = {}, cleared = cleared_();
   messageRows_().filter(m => m.id && isTalk_(m)).forEach(m => { if (!last[m.id] || m.ts >= last[m.id].ts) last[m.id] = m; });
   const due = Object.keys(last).map(id => last[id]).filter(m => {
     const r = by[m.id];
     return m.from === 'Client' && m.ts && Date.now() - m.ts > 24 * 3600 * 1000 && r && String(r[COL.STATUS - 1]) !== 'Cancelled' &&
+      cleared['msg:' + m.id] !== String(m.ts) &&
       props.getProperty('nudged:' + m.id) !== String(m.ts);
   });
   if (!due.length) return;
@@ -2036,7 +2059,7 @@ function adminUnblock(date) {
    session token valid for 7 days. Tokens are stored hashed in Script Properties. Every new sign-in
    is emailed to that admin, and "Sign out all" ends all of their sessions. */
 
-const ADMIN_FNS = { adminTeamSave, adminCrewSet, adminCrewPaid, adminShiftDecide, adminUpload, adminDiscardUpload, adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
+const ADMIN_FNS = { adminClear, adminTeamSave, adminCrewSet, adminCrewPaid, adminShiftDecide, adminUpload, adminDiscardUpload, adminData, adminUpdate, adminDeleteBooking, adminScheduleReply, adminCancelScheduled, adminEditBooking, adminCreateBooking, adminInvoicePdf, adminAddPayment, adminReply, adminResend, adminEmailPreview, adminScheduleEmail, adminReschedule, adminBlock, adminUnblock, adminPromoSave, adminPromoActive, adminBudgetGet, adminBudgetSave };
 const SESSION_DAYS = 7;
 
 function sha_(t) {
