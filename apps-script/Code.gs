@@ -1809,7 +1809,7 @@ function messageTick() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;
   try {
-    [sendDueScheduled_, flushClientAlerts_, syncEmailReplies_, sendSheetRows_].forEach(fn => {
+    [sendDueScheduled_, sendTimedOutreach_, flushClientAlerts_, syncEmailReplies_, sendSheetRows_].forEach(fn => {
       try { fn(); } catch (e) { Logger.log(fn.name + ': ' + e); }
     });
   } finally { lock.releaseLock(); }
@@ -2672,6 +2672,7 @@ function runAutomations() {
 /* ---------------- One-time review request to past clients ----------------
    The "Review Outreach" tab has one row per past client. Each weekday morning, rows whose Send on date
    (MM/dd/yyyy) has arrived get one email, up to OUTREACH_PER_DAY, and the Sent column is filled in.
+   A Send on with a time (MM/dd/yyyy h:mm AM/PM) goes out at that time instead, within about 5 minutes (messageTick).
    Photos come from the private Drive folder "MMRS Review Photos", named <Booking ID>-print.jpg and
    <Booking ID>-photo.jpg (or <Booking ID>-print2.jpg for a second printout). They are shown in the email and attached; with no files, that section is left out.
    A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
@@ -2709,13 +2710,20 @@ function outreachEmail_(r, pics) {
     `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
 }
 
-// The rows to email today, as [{ row, r }]. Nothing on weekends, and never more than the daily limit.
-function dueOutreach_(rows, today) {
-  const wd = (today + 4) % 7;   // day 0 (1 Jan 1970) was a Thursday
-  if (wd === 0 || wd === 6) return [];
+const outreachTimed_ = v => v instanceof Date && Utilities.formatDate(v, CONFIG.TZ, 'HH:mm') !== '00:00';
+
+// The rows to email now, as [{ row, r }], never more than the daily limit. timed: only the rows with a time
+// that has passed. Otherwise only the rows with just a date, and nothing on weekends.
+function dueOutreach_(rows, timed) {
+  const now = new Date(), today = dayNum_(now), wd = (today + 4) % 7;   // day 0 (1 Jan 1970) was a Thursday
+  if (!timed && (wd === 0 || wd === 6)) return [];
   const sentToday = rows.filter(r => r[OR.SENT] && dayNum_(r[OR.SENT]) === today).length;
   return rows.map((r, i) => ({ row: i + 2, r }))
-    .filter(x => { const on = dayNum_(x.r[OR.ON]); return on !== null && on <= today && !x.r[OR.SENT] && /^\S+@\S+\.\S+$/.test(String(x.r[OR.EMAIL]).trim()); })
+    .filter(x => {
+      const v = x.r[OR.ON], on = dayNum_(v);
+      return on !== null && outreachTimed_(v) === !!timed && (timed ? v.getTime() <= now.getTime() : on <= today) &&
+        !x.r[OR.SENT] && /^\S+@\S+\.\S+$/.test(String(x.r[OR.EMAIL]).trim());
+    })
     .slice(0, Math.max(0, OUTREACH_PER_DAY - sentToday));
 }
 
@@ -2724,11 +2732,12 @@ function outreachRows_() {
   return sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, OUTREACH_HEAD.length).getValues() : [];
 }
 
-// Runs inside runAutomations, which already holds the script lock.
-function sendReviewOutreach_() {
+// Runs inside runAutomations (dates) and messageTick (times), which already hold the script lock.
+function sendTimedOutreach_() { sendReviewOutreach_(true); }
+function sendReviewOutreach_(timed) {
   if (!AUTOMATIONS.reviewOutreach) return;
   const sh = sheet_('Review Outreach');
-  dueOutreach_(outreachRows_(), dayNum_(new Date())).forEach(({ row, r }) => {
+  dueOutreach_(outreachRows_(), timed).forEach(({ row, r }) => {
     const cell = sh.getRange(row, OR.SENT + 1);
     cell.setValue(new Date()); SpreadsheetApp.flush();   // marked first, so nobody can be emailed twice
     try {
@@ -2740,11 +2749,13 @@ function sendReviewOutreach_() {
   });
 }
 
-// Run from the editor to see who is next, without sending anything.
+// Run from the editor to see who is waiting, when, and with which pictures. Sends nothing.
 function previewReviewOutreach() {
-  const rows = outreachRows_(), due = dueOutreach_(rows, dayNum_(new Date()));
-  Logger.log(`${rows.filter(r => !r[OR.SENT] && dayNum_(r[OR.ON]) !== null).length} waiting, ${rows.filter(r => r[OR.SENT]).length} sent, ${due.length} due today` +
-    due.map(x => `\n${x.r[OR.EMAIL]}: ${x.r[OR.EVENT]}`).join(''));
+  const rows = outreachRows_(), wait = rows.filter(r => !r[OR.SENT] && dayNum_(r[OR.ON]) !== null);
+  Logger.log(`${wait.length} waiting, ${rows.filter(r => r[OR.SENT]).length} sent` + wait.slice(0, 20).map(r => {
+    const v = r[OR.ON], when = v instanceof Date ? Utilities.formatDate(v, CONFIG.TZ, outreachTimed_(v) ? 'EEE MMM d, h:mm a' : 'EEE MMM d') : v;
+    return `\n${when} | ${r[OR.EMAIL]} | ${r[OR.EVENT]} | ${Object.keys(outreachPhotos_(r[OR.ID])).join(' + ') || 'no pictures'}`;
+  }).join(''));
 }
 
 function previewAutomations() {
