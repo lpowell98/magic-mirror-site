@@ -1,0 +1,21 @@
+name: Connect galleries subdomain to Foto Master (one-time)
+
+# Runs when the script below changes, or by hand. Safe to re-run: existing records are left alone.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-fqt4i9]
+    paths: [scripts/foto-master-dns.sh]
+
+permissions:
+  contents: read
+
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add records
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash scripts/foto-master-dns.sh
