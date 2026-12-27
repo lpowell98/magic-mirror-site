@@ -2701,7 +2701,7 @@ function runAutomations() {
    A Send on with a time (MM/dd/yyyy h:mm AM/PM) goes out at that time instead, within about 5 minutes (messageTick).
    Photos come from the private Drive folder "MMRS Review Photos", named <Booking ID>-print.jpg and
    <Booking ID>-photo.jpg (or <Booking ID>-print2.jpg for a second printout). They are shown in the email and attached; with no files, that section is left out.
-   A row with "Follow-up" under Type gets the short reminder instead, with no pictures. It is skipped if a Google
+   A row with "Follow-up" under Type gets the short reminder instead, with the same pictures. It is skipped if a Google
    review has come in under any part of that client's name.
    A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
    Everyone is asked the same way and nothing is offered in return: Google doesn't allow rewards for reviews. */
@@ -2739,11 +2739,11 @@ function outreachEmail_(r, pics) {
     `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
 }
 
-function outreachFollowUpEmail_(r) {
+function outreachFollowUpEmail_(r, pics) {
   return eHead_('A quick reminder', `Hi ${esc_(r[OR.HI])},`, `We hope you're enjoying the photos from ${esc_(r[OR.EVENT])}.`) +
     eP_("If you haven't had a chance yet, would you share a few words on Google about your experience with the Magic Mirror? It takes about a minute, and honest feedback helps the most.") +
+    outreachPhotoHtml_(pics || {}) +
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
-    eSmall_('The pictures in our last email are yours to keep, and you can add them to your review if you like.') +
     eSmall_("Already left a review? Thank you so much, and please ignore this email. If there is anything you'd rather tell us directly, just reply. This is the only reminder we'll send.") +
     `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
 }
@@ -2785,16 +2785,13 @@ function sendReviewOutreach_(timed) {
     const cell = sh.getRange(row, OR.SENT + 1);
     cell.setValue(new Date()); SpreadsheetApp.flush();   // marked first, so nobody can be emailed twice
     try {
-      if (isFollowUp_(r)) {
-        if (outreachReviewed_(r)) { cell.setValue('Skipped: already left a review'); return; }
-        sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'A quick reminder about your Magic Mirror review', htmlBody: outreachFollowUpEmail_(r),
-          preheader: 'If you have a minute, we would love to hear how it went.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
-        return;
-      }
+      const again = isFollowUp_(r);
+      if (again && outreachReviewed_(r)) { cell.setValue('Skipped: already left a review'); return; }
       const pics = outreachPhotos_(r[OR.ID]);
-      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'How was the Magic Mirror at your event?', htmlBody: outreachEmail_(r, pics),
+      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: again ? 'A quick reminder about your Magic Mirror review' : 'How was the Magic Mirror at your event?',
+        htmlBody: again ? outreachFollowUpEmail_(r, pics) : outreachEmail_(r, pics),
         inlineImages: pics, attachments: Object.keys(pics).map(k => pics[k].copyBlob().setName(`Magic Mirror ${OUTREACH_PICS[k]}.jpg`)),
-        preheader: 'Could you share a few words about your event? It takes about a minute.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
+        preheader: again ? 'If you have a minute, we would love to hear how it went.' : 'Could you share a few words about your event? It takes about a minute.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
     } catch (e) { cell.setValue('Failed: ' + e); }
   });
 }
@@ -2804,7 +2801,7 @@ function previewReviewOutreach() {
   const rows = outreachRows_(), wait = rows.filter(r => !r[OR.SENT] && dayNum_(r[OR.ON]) !== null);
   Logger.log(`${wait.length} waiting, ${rows.filter(r => r[OR.SENT]).length} sent` + wait.slice(0, 20).map(r => {
     const v = r[OR.ON], when = v instanceof Date ? Utilities.formatDate(v, CONFIG.TZ, outreachTimed_(v) ? 'EEE MMM d, h:mm a' : 'EEE MMM d') : v;
-    return `\n${when} | ${r[OR.EMAIL]} | ${r[OR.EVENT]} | ${isFollowUp_(r) ? 'follow-up' + (outreachReviewed_(r) ? ', will be skipped: already reviewed' : '') : Object.keys(outreachPhotos_(r[OR.ID])).join(' + ') || 'no pictures'}`;
+    return `\n${when} | ${r[OR.EMAIL]} | ${r[OR.EVENT]} | ${isFollowUp_(r) ? `follow-up${outreachReviewed_(r) ? ', will be skipped: already reviewed' : ''} | ` : ''}${Object.keys(outreachPhotos_(r[OR.ID])).join(' + ') || 'no pictures'}`;
   }).join(''));
 }
 
