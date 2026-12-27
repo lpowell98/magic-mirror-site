@@ -20,6 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/assets/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/style.css?v=air3">
+<link rel="stylesheet" href="/assets/css/template-mirror.css?v=2">
+<link rel="stylesheet" href="/assets/css/booth-demo.css?v=1">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.magicmirrorrentalservices.com/"}, {"@type": "ListItem", "position": 2, "name": "The Magic Mirror photo booth", "item": "https://www.magicmirrorrentalservices.com/magic-mirror/"}]}</script>
 </head>
 <body>
@@ -49,7 +51,7 @@
     <h1>The Magic Mirror photo booth</h1>
     <p class="mm-lead">A full-length touch-screen mirror that greets your guests, counts them into the shot and hands them a print in seconds.</p>
     <p>A frame of color-changing light runs around the glass, and we can match it to your event. The animations, voice prompts and print are styled to suit too.</p>
-    <div class="actions"><a class="btn" href="/booking/">Check availability</a><a class="link" href="/pricing/">See packages</a></div>
+    <div class="actions"><a class="btn" href="/booking/">Check availability</a><a class="link" href="/pricing/">See packages</a><a class="link" href="#try-it">Try the mirror</a></div>
   </div>
   <figure class="mm-hero-img reveal"><img src="/images/magic-mirror/mirror-air-touch.webp" width="1000" height="1250" alt="A guest reaching out to tap Touch here to start on the Magic Mirror, beside its glowing light frame" fetchpriority="high"></figure>
 </section>
@@ -61,6 +63,37 @@
     <li><strong>4x6</strong><span>prints in seconds</span></li>
     <li><strong>4</strong><span>games on the glass</span></li>
   </ul>
+</section>
+
+<section class="wrap demo" id="try-it" aria-labelledby="demo-title">
+  <div class="mm-head"><h2 id="demo-title">Try the mirror</h2><p>Set up your event, then touch the glass.</p></div>
+  <div class="demo-grid">
+    <div class="demo-set">
+      <fieldset><legend>Your event</legend><div class="demo-opts" data-group="event"></div></fieldset>
+      <fieldset><legend>Your print design</legend><div class="demo-looks" data-group="look"></div></fieldset>
+      <div class="demo-fields">
+        <label>Names or event<input type="text" id="demo-name" maxlength="28" autocomplete="off"></label>
+        <label>Date<input type="text" id="demo-date" maxlength="24" autocomplete="off"></label>
+      </div>
+      <fieldset><legend>Your photos</legend><div class="demo-opts" data-group="tone"></div></fieldset>
+    </div>
+    <div class="demo-mirror"><div class="mirror"><div class="mirror-glass demo-glass" data-step="start">
+      <video class="demo-video" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+      <div class="demo-reflect" aria-hidden="true"><img alt="" hidden><img alt="" hidden></div>
+      <div class="demo-shots" aria-hidden="true"></div>
+      <div class="demo-say"><p class="demo-big"></p><p class="demo-small"></p></div>
+      <div class="demo-review"><button class="btn" type="button" data-act="print">Print it</button><button type="button" data-act="retake">Retake</button></div>
+      <button class="demo-start" type="button" aria-label="Touch the mirror to start the demo"></button>
+      <span class="demo-flash" aria-hidden="true"></span>
+      <span class="mirror-sheen" aria-hidden="true"></span>
+    </div></div></div>
+    <div class="demo-out">
+      <div class="demo-print" role="img" aria-label="Your print"></div>
+      <p class="demo-note">Your print fills in here.</p>
+      <a class="btn" href="/booking/" hidden>Check availability</a>
+    </div>
+    <p class="visually-hidden" role="status"></p>
+  </div>
 </section>
 
 <section class="wrap mm-steps" id="how-it-works" aria-labelledby="steps-title">
@@ -110,5 +143,6 @@
   <div class="wrap legal"><p>© <span data-year>2026</span> Magic Mirror Rental Services. Established 2019. <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p><p>Photo booth rentals for weddings, birthdays, graduations, campus and corporate events.</p></div>
 </footer>
 <script src="/assets/js/main.js?v=speed1" defer></script>
+<script src="/assets/js/booth-demo.js?v=1" defer></script>
 </body>
 </html>
