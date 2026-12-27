@@ -114,6 +114,14 @@
 .f-archivo { font-family: "D Archivo", sans-serif; letter-spacing: .1em; text-indent: .1em; text-transform: uppercase; }
 .demo-note { margin: 0; color: var(--muted); font-size: var(--t-small); }
 
+/* the instruction sits above the print on desktop, beside or under the heading on smaller screens */
+.demo-hint { display: none; }
+@media (min-width: 1081px) {
+  .demo-hint-top { display: none; }
+  .demo-out { align-self: stretch; grid-template-rows: minmax(100px, 1fr) auto auto auto minmax(0, 1fr); }   /* print stays centered, never touching the text */
+  .demo-print.is-port { max-width: 290px; }   /* same row height as the wide prints, so the mirror does not move */
+  .demo-hint { display: block; margin: 50px 0 0; font: 600 19px/1.3 var(--head); color: var(--muted); }
+}
 @media (max-width: 1080px) {
   .demo-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 340px); }
   .demo-out { grid-column: 1 / -1; }
