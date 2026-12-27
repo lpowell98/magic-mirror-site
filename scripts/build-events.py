@@ -15,8 +15,12 @@ What it updates:
 - public/index.html + magic-mirror/   "They print" step (newest) and Magic Mirror page print (2nd), every run
 - cta-collage.webp         "Ready to save your date?" collage of the 5 newest, every COLLAGE_EVERY events (--collage forces)
 - og-gallery/og-image/og-template-gallery.png   link-share images, every SHARE_EVERY events (--share forces)
+- og-wedding/og-corporate/og-campus/og-birthday.png   each event page's share image (newest print of that type),
+                           with the other share images, or on any run if one is missing
+- event pages              FAQ structured data (FAQPage), copied from each page's Questions section, every run
 - public/index.html        print wall and its rotating pool, plus the /links header wall that copies it, only once
-                           HOME_EVERY new events have been added since the last refresh (content/home-last-built.txt)
+                           HOME_EVERY new events have been added since the last refresh (content/home-last-built.txt).
+                           The first WALL_ALT wall prints get alt text (the wall itself stays aria-hidden).
 
 Needs Pillow. The PDF needs Node with Playwright (node scripts/render-brochure.js); without it the PDF is skipped.
 """
@@ -41,6 +45,7 @@ HOME_EVERY = 4      # refresh the print walls after this many new events
 COLLAGE_EVERY = 5   # "Ready to save your date?" collage
 SHARE_EVERY = 3     # link-share images
 WALL, POOL = 16, 14  # home page wall tiles, extra prints that rotate in
+WALL_ALT = 8        # home wall prints that get alt text (the ones on screen at load)
 PICKS = 5           # prints per tab in "Your event, on paper"
 LATEST = 4          # /links Latest Events
 BROCHURE_N = 6      # brochure page 5
@@ -182,9 +187,10 @@ def build_walls(events):
     tiles = []
     for n, e in enumerate(named[:WALL]):
         lazy = ' loading="lazy"' if n >= 8 else ""
+        a = esc(alt(e)) if n < WALL_ALT else ""
         tiles.append(f'<figure><img class="cur" fetchpriority="low" decoding="async" src="{g}{e["stem"]}-thumb.webp" '
                      f'srcset="{g}{e["stem"]}-sm.webp 480w, {g}{e["stem"]}-thumb.webp 800w" sizes="(max-width: 900px) 50vw, 25vw" '
-                     f'width="{e["tw"]}" height="{e["th"]}" alt=""{lazy}></figure>')
+                     f'width="{e["tw"]}" height="{e["th"]}" alt="{a}"{lazy}></figure>')
     pool = [f"{g}{e['stem']}-thumb.webp" for e in named[WALL:WALL + POOL]]
     # The /links header wall copies the first 8 prints of the home page wall
     links_wall = "".join(f'<figure><img src="{g}{e['stem']}-sm.webp" width="480" height="{round(e['th'] * 480 / e['tw'])}" alt=""></figure>' for e in named[:8])
@@ -249,6 +255,27 @@ def build_event_pages(events):
             f'srcset="{g}{e["stem"]}-sm.webp 480w, {g}{e["stem"]}-thumb.webp 800w" sizes="(max-width: 640px) 92vw, 33vw" '
             f'alt="{esc(alt(e))}" loading="lazy"></a></li>' for e in picks)
         changed |= replace_block(ROOT / "public" / slug / "index.html", f"page-{key}", rows)
+    return changed
+
+
+def build_faq_schema():
+    """FAQPage structured data on each event page, copied from its visible Questions section,
+    so editing a question or answer on the page updates the data on the next run."""
+    changed = False
+    for key, (slug, _) in EVENT_PAGES.items():
+        path = ROOT / "public" / slug / "index.html"
+        s = path.read_text(encoding="utf-8")
+        if f"<!-- events:faq-schema-{key} " not in s:
+            continue  # page has no Questions section
+        sec = re.search(r'<section class="wrap faq ev-faq".*?</section>', s, re.S)
+        if not sec:
+            sys.exit(f"{path.relative_to(ROOT)}: has events:faq-schema-{key} but no Questions section")
+        text = lambda h: html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+        qa = [{"@type": "Question", "name": text(q), "acceptedAnswer": {"@type": "Answer", "text": text(a)}}
+              for q, a in re.findall(r'<span class="qt">(.*?)</span>.*?<div class="a">(.*?)</div>', sec.group(0), re.S)]
+        data = json.dumps({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": qa}, ensure_ascii=False)
+        data = data.replace("</", "<\\/")  # keep "</" from closing the script tag early
+        changed |= replace_block(path, f"faq-schema-{key}", '<script type="application/ld+json">' + data + "</script>")
     return changed
 
 
@@ -338,20 +365,44 @@ def build_collage(events):
 SHARE_IMAGES = ["og-gallery.png", "og-image.png", "og-template-gallery.png"]
 
 
+def share_card(base, e, ang):
+    """One 1200x630 link-share image: logo on the left, the print tilted on the right."""
+    c = base.copy()
+    im = framed(e, 500, 10)
+    rot = im.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
+    shadowed(c, im, (885 - rot.width // 2, 315 - rot.height // 2), ang, blur=14, alpha=170)
+    return c.convert("RGB")
+
+
 def build_share(events):
     """Link-share images (1200x630): logo on the left, one of the 3 newest prints tilted on the right."""
     base = Image.open(ROOT / "content" / "share-base.png").convert("RGBA")
     picks = [e for e in shown(events) if e["name"]][:3]
     for name, e, ang in zip(SHARE_IMAGES, picks, (3.0, -3.0, 2.0)):
-        c = base.copy()
-        im = framed(e, 500, 10)
-        rot = im.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
-        shadowed(c, im, (885 - rot.width // 2, 315 - rot.height // 2), ang, blur=14, alpha=170)
-        out = c.convert("RGB")
+        out = share_card(base, e, ang)
         out.save(ROOT / "public" / "images" / "brand" / name, optimize=True)
         if name == "og-image.png":  # optimize-images.py copies this one from src-images
             out.save(ROOT / "src-images" / "brand" / name, optimize=True)
     bump_version("share", [f"/images/brand/{n}" for n in SHARE_IMAGES], picks[0]["stem"])
+    build_event_share(events)
+
+
+def event_share_missing():
+    return any(not (ROOT / "public" / "images" / "brand" / f"og-{key}.png").exists() for key in EVENT_PAGES)
+
+
+def build_event_share(events):
+    """Each event page's share image (og-wedding.png and so on): the newest print of that page's event types."""
+    base = Image.open(ROOT / "content" / "share-base.png").convert("RGBA")
+    named = [e for e in shown(events) if e["name"]]
+    paths = []
+    for key, (slug, types) in EVENT_PAGES.items():
+        e = next((x for x in named if x["type"] in types), None)
+        if not e:
+            continue  # keeps its last image until there is a print of that type
+        share_card(base, e, 3.0).save(ROOT / "public" / "images" / "brand" / f"og-{key}.png", optimize=True)
+        paths.append(f"/images/brand/og-{key}.png")
+    bump_version("share", paths, named[0]["stem"])
 
 
 # ---------- brochure ----------
@@ -440,6 +491,8 @@ def main():
         report.append("home print step and Magic Mirror page print updated")
     if build_event_pages(events):
         report.append("event-type pages updated")
+    if build_faq_schema():
+        report.append("event page FAQ data updated")
     ok, new = due(events, COLLAGE_MARK, COLLAGE_EVERY, "--collage" in args)
     if ok:
         build_collage(events)
@@ -452,6 +505,9 @@ def main():
         report.append("share images rebuilt")
     else:
         report.append(f"share images wait ({new} of {SHARE_EVERY})")
+        if event_share_missing():
+            build_event_share(events)
+            report.append("event page share images built")
     ok, new = due(events, HOME_MARK, HOME_EVERY, "--home" in args)
     if ok:
         report.append("print walls updated" if build_walls(events) else "print walls already current")
