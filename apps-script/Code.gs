@@ -2476,9 +2476,9 @@ function reviewFollowUpEmail_(r) {
 // The first and last name both have to match the booking, and the review has to come after the event.
 // A review under a nickname or someone else's name isn't matched, and that client just gets the reminder.
 let reviewers__ = null;
-function hasReviewed_(r) {
-  const words = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '')
-    .split(/[^\p{L}\p{N}]+/u).filter(String);
+const nameWords_ = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '')
+  .split(/[^\p{L}\p{N}]+/u).filter(String);
+function reviewers_() {   // everyone Google has told us about in the last 60 days, as { name: [words], day }
   if (!reviewers__) {
     reviewers__ = [];
     try {
@@ -2487,12 +2487,15 @@ function hasReviewed_(r) {
         if (!/businessprofile-noreply@google\.com>?$/i.test(msg.getFrom()) || !String(msg.getSubject()).endsWith(` left a review for ${CONFIG.BUSINESS}`)) return;
         const lines = msg.getPlainBody().split(/\r?\n/).map(l => l.trim()), at = lines.findIndex(l => /^Read review\b/i.test(l));
         const name = at < 0 ? '' : lines.slice(at + 1).find(l => l && !/^[<(]?https?:/i.test(l));   // the full name is the line under the "Read review" link
-        if (name) reviewers__.push({ name: words(name), day: dayNum_(new Date(msg.getDate().getTime())) });
+        if (name) reviewers__.push({ name: nameWords_(name), day: dayNum_(new Date(msg.getDate().getTime())) });
       }));
     } catch (e) { Logger.log('Review check: ' + e); }
   }
-  const fn = words(r[COL.FN - 1]), ln = words(r[COL.LN - 1]), ev = dayNum_(r[COL.DATE - 1]);
-  return fn.length > 0 && ln.length > 0 && reviewers__.some(v => v.day >= ev && v.name[0] === fn[0] && ln.every(w => v.name.slice(1).includes(w)));
+  return reviewers__;
+}
+function hasReviewed_(r) {
+  const fn = nameWords_(r[COL.FN - 1]), ln = nameWords_(r[COL.LN - 1]), ev = dayNum_(r[COL.DATE - 1]);
+  return fn.length > 0 && ln.length > 0 && reviewers_().some(v => v.day >= ev && v.name[0] === fn[0] && ln.every(w => v.name.slice(1).includes(w)));
 }
 
 function autoLog_() {
@@ -2698,11 +2701,14 @@ function runAutomations() {
    A Send on with a time (MM/dd/yyyy h:mm AM/PM) goes out at that time instead, within about 5 minutes (messageTick).
    Photos come from the private Drive folder "MMRS Review Photos", named <Booking ID>-print.jpg and
    <Booking ID>-photo.jpg (or <Booking ID>-print2.jpg for a second printout). They are shown in the email and attached; with no files, that section is left out.
+   A row with "Follow-up" under Type gets the short reminder instead, with no pictures. It is skipped if a Google
+   review has come in under any part of that client's name.
    A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
    Everyone is asked the same way and nothing is offered in return: Google doesn't allow rewards for reviews. */
 const OUTREACH_PER_DAY = 15;
-const OUTREACH_HEAD = ['Send on', 'Greeting', 'Name', 'Email', 'Event', 'Event month', 'Booking ID', 'Sent', 'Notes'];
-const OR = { ON: 0, HI: 1, NAME: 2, EMAIL: 3, EVENT: 4, MONTH: 5, ID: 6, SENT: 7 };
+const OUTREACH_HEAD = ['Send on', 'Greeting', 'Name', 'Email', 'Event', 'Event month', 'Booking ID', 'Sent', 'Notes', 'Type'];
+const OR = { ON: 0, HI: 1, NAME: 2, EMAIL: 3, EVENT: 4, MONTH: 5, ID: 6, SENT: 7, TYPE: 9 };
+const isFollowUp_ = r => /^follow/i.test(String(r[OR.TYPE] || '').trim());
 
 // The pictures for a booking, as { print, print2, photo } blobs. Any of them may be missing.
 const OUTREACH_PICS = { print: 'printout', print2: 'second printout', photo: 'photo' };
@@ -2731,6 +2737,21 @@ function outreachEmail_(r, pics) {
     eSmall_('Google will ask you to sign in to a Google account first.') +
     eSmall_("If there is anything you'd rather tell us directly, just reply to this email. If you'd prefer not to get emails like this, reply and let us know.") +
     `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
+}
+
+function outreachFollowUpEmail_(r) {
+  return eHead_('A quick reminder', `Hi ${esc_(r[OR.HI])},`, `We hope you're enjoying the photos from ${esc_(r[OR.EVENT])}.`) +
+    eP_("If you haven't had a chance yet, would you share a few words on Google about your experience with the Magic Mirror? It takes about a minute, and honest feedback helps the most.") +
+    emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
+    eSmall_('The pictures in our last email are yours to keep, and you can add them to your review if you like.') +
+    eSmall_("Already left a review? Thank you so much, and please ignore this email. If there is anything you'd rather tell us directly, just reply. This is the only reminder we'll send.") +
+    `<p style="margin:28px 0 0">Thank you,<br><b>The Magic Mirror team</b></p>`;
+}
+// True when any word of the client's name is in a reviewer's name. Loose on purpose: a partner may have
+// written the review, and wrongly skipping a reminder does no harm.
+function outreachReviewed_(r) {
+  const mine = nameWords_(r[OR.NAME]).filter(w => w.length > 2 && w !== 'and');
+  return reviewers_().some(v => v.name.some(w => mine.includes(w)));
 }
 
 const outreachTimed_ = v => v instanceof Date && Utilities.formatDate(v, CONFIG.TZ, 'HH:mm') !== '00:00';
@@ -2764,6 +2785,12 @@ function sendReviewOutreach_(timed) {
     const cell = sh.getRange(row, OR.SENT + 1);
     cell.setValue(new Date()); SpreadsheetApp.flush();   // marked first, so nobody can be emailed twice
     try {
+      if (isFollowUp_(r)) {
+        if (outreachReviewed_(r)) { cell.setValue('Skipped: already left a review'); return; }
+        sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'A quick reminder about your Magic Mirror review', htmlBody: outreachFollowUpEmail_(r),
+          preheader: 'If you have a minute, we would love to hear how it went.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
+        return;
+      }
       const pics = outreachPhotos_(r[OR.ID]);
       sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: 'How was the Magic Mirror at your event?', htmlBody: outreachEmail_(r, pics),
         inlineImages: pics, attachments: Object.keys(pics).map(k => pics[k].copyBlob().setName(`Magic Mirror ${OUTREACH_PICS[k]}.jpg`)),
@@ -2777,7 +2804,7 @@ function previewReviewOutreach() {
   const rows = outreachRows_(), wait = rows.filter(r => !r[OR.SENT] && dayNum_(r[OR.ON]) !== null);
   Logger.log(`${wait.length} waiting, ${rows.filter(r => r[OR.SENT]).length} sent` + wait.slice(0, 20).map(r => {
     const v = r[OR.ON], when = v instanceof Date ? Utilities.formatDate(v, CONFIG.TZ, outreachTimed_(v) ? 'EEE MMM d, h:mm a' : 'EEE MMM d') : v;
-    return `\n${when} | ${r[OR.EMAIL]} | ${r[OR.EVENT]} | ${Object.keys(outreachPhotos_(r[OR.ID])).join(' + ') || 'no pictures'}`;
+    return `\n${when} | ${r[OR.EMAIL]} | ${r[OR.EVENT]} | ${isFollowUp_(r) ? 'follow-up' + (outreachReviewed_(r) ? ', will be skipped: already reviewed' : '') : Object.keys(outreachPhotos_(r[OR.ID])).join(' + ') || 'no pictures'}`;
   }).join(''));
 }
 
