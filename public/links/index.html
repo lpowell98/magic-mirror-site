@@ -45,10 +45,10 @@
   .soc svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .lf p { margin: 0; font-size: 13px; opacity: .75; }
 
-  body { background: linear-gradient(180deg, #0e0b11 0, #2c0f2b 700px, #3d1540 1500px, #1e0a1d 100%); }
+  body { background: #000; }
   .phero { position: relative; overflow: hidden; text-align: center; padding: 48px 16px 40px; background: #000; }
   .phero .wall { inset: -6%; }
-  .phero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,5,10,.68) 0, rgba(8,5,10,.8) 55%, #0e0b11 100%); pointer-events: none; }
+  .phero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.68) 0, rgba(0,0,0,.8) 55%, #000 100%); pointer-events: none; }
   .phero > :not(.wall) { position: relative; z-index: 2; }
   .phero h1, .phero .tag { text-shadow: 0 2px 12px rgba(0,0,0,.6); }
   .loc { display: inline-flex; align-items: center; gap: 6px; }
