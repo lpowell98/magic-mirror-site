@@ -618,7 +618,8 @@ function notifyOwner_(id, b, p, milesNote, milesChecked) {
     htmlBody: eHead_(`New booking #${id} &nbsp;${eTag_('Unconfirmed', true)}`, e(b.evName)) +
       eFacts_([['Date', e(longDate_(b.date))], ['Time', e(b.start) + (b.end ? ' – ' + e(b.end) : '')],
         ['Venue', e([b.vName, [b.vAddr, b.vZip].filter(String).join(' ')].filter(String).join(', '))], ['Type', e(b.eventType)],
-        ['Client', `${e(b.fn)} ${e(b.ln)}<br><a href="mailto:${e(b.email)}" style="color:${BRAND.purple}">${e(b.email)}</a><br>${e(b.phone)}`]]) +
+        ['Client', `${e(b.fn)} ${e(b.ln)}<br><a href="mailto:${e(b.email)}" style="color:${BRAND.purple}">${e(b.email)}</a><br>${e(b.phone)}`],
+        ['Referred by', b.ref ? `<b>${e(b.ref)}</b>` : '']]) +
       itemsTable_(p) +
       eSmall_(`Payment choice: ${e(b.payOpt)}<br>Travel: ${milesChecked ? p.miles + ' round-trip miles (Google Maps)' : 'not worked out yet'}${milesNote ? '<br>' + e(milesNote) : ''}`) +
       emailButton_(BRAND.dashboard, 'Open the dashboard') +
@@ -1126,7 +1127,7 @@ function adminData() {
     pdf: String(r[COL.CONTRACT_PDF - 1]), template: String(r[COL.TEMPLATE - 1]), templateText: String(r[COL.TEMPLATE_TEXT - 1]),
     onsiteName: String(r[COL.ONSITE_NAME - 1]), onsitePhone: String(r[COL.ONSITE_PHONE - 1]), guests: String(r[COL.GUESTS - 1]),
     setupNotes: String(r[COL.SETUP_NOTES - 1]), detailsAt: r[COL.DETAILS_AT - 1] ? fmtStamp_(r[COL.DETAILS_AT - 1]) : '',
-    coupon: String(r[COL.COUPON - 1] || ''),
+    coupon: String(r[COL.COUPON - 1] || ''), ref: String(r[COL.REF - 1] || '').replace(/^'/, ''),
     staff: String(r[COL.STAFF - 1] || ''), adminNotes: String(r[COL.ADMIN_NOTES - 1] || ''), teamNotes: String(r[COL.TEAM_NOTES - 1] || '')
   }));
   try { ensureTick_(); } catch (e) { Logger.log('ensureTick_: ' + e); }
