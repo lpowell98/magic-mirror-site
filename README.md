@@ -31,7 +31,7 @@ and point the page at `/images/<folder>/<name>.webp`. The script needs Pillow (`
    - orientation: portrait prints go in the gallery's portrait section and can be the Magic Mirror page print; everything else uses landscape prints only
    - the event-type pages (`/wedding-photo-booth/`, `/corporate-photo-booth/`, `/prom-and-campus-photo-booth/`): 6 newest prints of their event types
    - the "Ready to save your date?" collage, every 5 new events (`--collage` forces it)
-   - the link-share images og-gallery, og-image and og-template-gallery, every 3 new events (`--share` forces it)
+   - the link-share images og-gallery, og-image and og-template-gallery, every 3 new events (`--share` forces it). The other pages' share images use fixed photos: change them in `content/share/` and run `node content/share/render.js`
    - the home page print wall and the /links header wall, once 4 new events have been added since their last refresh (`content/home-last-built.txt`; run `python3 scripts/build-events.py --home` to refresh them sooner)
 
 To run it yourself: `python3 scripts/build-events.py` (needs Pillow; the PDF also needs Node with Playwright).

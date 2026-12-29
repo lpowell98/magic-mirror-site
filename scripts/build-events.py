@@ -14,9 +14,8 @@ What it updates:
 - public/index.html        "Your event, on paper": the 5 newest prints of each event type, on every run
 - public/index.html + magic-mirror/   "They print" step (newest) and Magic Mirror page print (2nd), every run
 - cta-collage.webp         "Ready to save your date?" collage of the 5 newest, every COLLAGE_EVERY events (--collage forces)
-- og-gallery/og-image/og-template-gallery.png   link-share images, every SHARE_EVERY events (--share forces)
-- og-wedding/og-corporate/og-campus/og-birthday.png   each event page's share image (newest print of that type),
-                           with the other share images, or on any run if one is missing
+- og-gallery/og-image/og-template-gallery.jpg   link-share images, every SHARE_EVERY events (--share forces).
+                           The other pages' share images use fixed photos: content/share/render.js
 - event pages              FAQ structured data (FAQPage), copied from each page's Questions section, every run
 - public/index.html        print wall and its rotating pool, plus the /links header wall that copies it, only once
                            HOME_EVERY new events have been added since the last refresh (content/home-last-built.txt).
@@ -362,47 +361,23 @@ def build_collage(events):
     bump_version("collage", ["/images/magic-mirror/cta-collage.webp"], picks[0]["stem"])
 
 
-SHARE_IMAGES = ["og-gallery.png", "og-image.png", "og-template-gallery.png"]
-
-
-def share_card(base, e, ang):
-    """One 1200x630 link-share image: logo on the left, the print tilted on the right."""
-    c = base.copy()
-    im = framed(e, 500, 10)
-    rot = im.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
-    shadowed(c, im, (885 - rot.width // 2, 315 - rot.height // 2), ang, blur=14, alpha=170)
-    return c.convert("RGB")
+SHARE_PAGES = ["gallery", "image", "template-gallery"]  # og-<page>.jpg; "image" is the 404 page's
 
 
 def build_share(events):
-    """Link-share images (1200x630): logo on the left, one of the 3 newest prints tilted on the right."""
-    base = Image.open(ROOT / "content" / "share-base.png").convert("RGBA")
+    """Link-share pictures (1200x630) that show prints: the 3 newest, with a different one in front on each page.
+    The plates, and every other page's share picture, come from content/share/render.js."""
     picks = [e for e in shown(events) if e["name"]][:3]
-    for name, e, ang in zip(SHARE_IMAGES, picks, (3.0, -3.0, 2.0)):
-        out = share_card(base, e, ang)
-        out.save(ROOT / "public" / "images" / "brand" / name, optimize=True)
-        if name == "og-image.png":  # optimize-images.py copies this one from src-images
-            out.save(ROOT / "src-images" / "brand" / name, optimize=True)
-    bump_version("share", [f"/images/brand/{n}" for n in SHARE_IMAGES], picks[0]["stem"])
-    build_event_share(events)
-
-
-def event_share_missing():
-    return any(not (ROOT / "public" / "images" / "brand" / f"og-{key}.png").exists() for key in EVENT_PAGES)
-
-
-def build_event_share(events):
-    """Each event page's share image (og-wedding.png and so on): the newest print of that page's event types."""
-    base = Image.open(ROOT / "content" / "share-base.png").convert("RGBA")
-    named = [e for e in shown(events) if e["name"]]
-    paths = []
-    for key, (slug, types) in EVENT_PAGES.items():
-        e = next((x for x in named if x["type"] in types), None)
-        if not e:
-            continue  # keeps its last image until there is a print of that type
-        share_card(base, e, 3.0).save(ROOT / "public" / "images" / "brand" / f"og-{key}.png", optimize=True)
-        paths.append(f"/images/brand/og-{key}.png")
-    bump_version("share", paths, named[0]["stem"])
+    for i, page in enumerate(SHARE_PAGES):
+        c = Image.open(ROOT / "content" / "share" / f"plate-{page}.png").convert("RGBA")
+        front, *back = picks[i:] + picks[:i]
+        # everything stays inside the left 770px, clear of the headline
+        for e, width, ang, cx, cy in [*zip(back, (400, 400), (-7.0, 6.0), (250, 520), (185, 192)), (front, 560, -2.5, 385, 395)]:
+            im = framed(e, width, 9)
+            rot = im.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
+            shadowed(c, im, (cx - rot.width // 2, cy - rot.height // 2), ang, blur=14, alpha=170)
+        c.convert("RGB").save(ROOT / "public" / "images" / "brand" / f"og-{page}.jpg", quality=88)
+    bump_version("share", [f"/images/brand/og-{p}.jpg" for p in SHARE_PAGES], picks[0]["stem"])
 
 
 # ---------- brochure ----------
@@ -505,9 +480,6 @@ def main():
         report.append("share images rebuilt")
     else:
         report.append(f"share images wait ({new} of {SHARE_EVERY})")
-        if event_share_missing():
-            build_event_share(events)
-            report.append("event page share images built")
     ok, new = due(events, HOME_MARK, HOME_EVERY, "--home" in args)
     if ok:
         report.append("print walls updated" if build_walls(events) else "print walls already current")
