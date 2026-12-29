@@ -2772,8 +2772,7 @@ function outreachPhotoHtml_(pics) {
 
 function outreachEmail_(r, pics) {
   return eHead_('A quick favor', `Hi ${esc_(r[OR.HI])},`, `Thank you for having the Magic Mirror at ${esc_(r[OR.EVENT])} in ${esc_(r[OR.MONTH])}.`) +
-    eP_((outreachIds_(r[OR.ID]).length > 1 ? "We're rebranding and building more of an online presence. Our Google page is new" : 'Our Google page is new') +
-      ', and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.') +
+    eP_("We're rebranding and building more of an online presence. Our Google page is new, and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.") +
     outreachPhotoHtml_(pics || {}) +
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
     eSmall_('Google will ask you to sign in to a Google account first.') +
