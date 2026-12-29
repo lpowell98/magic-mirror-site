@@ -2702,6 +2702,8 @@ function runAutomations() {
    A Send on with a time (MM/dd/yyyy h:mm AM/PM) goes out at that time instead, within about 5 minutes (messageTick).
    Photos come from the private Drive folder "MMRS Review Photos", named <Booking ID>-print.jpg and
    <Booking ID>-photo.jpg (or <Booking ID>-print2.jpg for a second printout). They are shown in the email and attached; with no files, that section is left out.
+   For a client with several events, put their IDs in Booking ID, newest first ("113, 112, 94"): the email then shows
+   the printout from each one, labelled with its name and month from the Bookings tab.
    A row with "Follow-up" under Type gets the short reminder instead, with the same pictures. It is skipped if a Google
    review has come in under any part of that client's name.
    A row with no Send on date is on hold. Clear a row's Send on date to stop that email.
@@ -2713,14 +2715,52 @@ const isFollowUp_ = r => /^follow/i.test(String(r[OR.TYPE] || '').trim());
 
 // The pictures for a booking, as { print, print2, photo } blobs. Any of them may be missing.
 const OUTREACH_PICS = { print: 'printout', print2: 'second printout', photo: 'photo' };
+const outreachIds_ = v => String(v).split(',').map(x => x.trim()).filter(Boolean);
 function outreachPhotos_(id) {
+  if (outreachIds_(id).length > 1) return outreachEventPrints_(outreachIds_(id));
   const out = {}, dirs = DriveApp.getFoldersByName('MMRS Review Photos'); if (!dirs.hasNext()) return out;
   const dir = dirs.next();
   Object.keys(OUTREACH_PICS).forEach(k => { const it = dir.getFilesByName(`${String(id).trim()}-${k}.jpg`); if (it.hasNext()) out[k] = it.next().getBlob(); });
   return out;
 }
 
+// One printout per event, as { event113: blob }. The blob's name is the event's label, such as "Kids Night, November 2024".
+function outreachEventPrints_(ids) {
+  const out = {}, dirs = DriveApp.getFoldersByName('MMRS Review Photos'); if (!dirs.hasNext()) return out;
+  const dir = dirs.next(), by = bookingRows_();
+  ids.forEach(id => {
+    const it = dir.getFilesByName(`${id}-print.jpg`), b = by[Number(id)]; if (!it.hasNext() || !b) return;
+    const name = String(b[COL.EVNAME - 1]).split(':')[0].trim();   // "Equity Week: Friday Night Live" is just "Equity Week"
+    out['event' + id] = it.next().getBlob().setName(`${name}, ${fmtDay_(b[COL.DATE - 1], 'MMMM yyyy')}`);
+  });
+  return out;
+}
+
+// Two columns, each picture going to the shorter one, so portrait and landscape printouts sit together neatly.
+function outreachEventPrintsHtml_(pics) {
+  const cols = [[], []], tall = [0, 0], keys = Object.keys(pics), n = ['', 'one', 'two', 'three', 'four', 'five', 'six'][keys.length] || keys.length;
+  keys.forEach(k => { const c = tall[1] < tall[0] ? 1 : 0; cols[c].push(k); tall[c] += isPortraitJpg_(pics[k]) ? 1.6 : 0.77; });
+  return eSub_('Your Magic Mirror photos') +
+    eP_(`We attached a printout from each of your last ${n} events for you to keep. Save them to your phone or computer, and add them to your review if you like.`) +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 8px"><tr>' + cols.map(c => '<td width="50%" valign="top" style="padding-right:8px">' + c.map(k => {
+      const label = esc_(pics[k].getName());
+      return `<img src="cid:${k}" alt="${label}" width="100%" style="display:block;width:100%;height:auto"><p style="margin:8px 0 18px;font-size:13px;color:#5c5262">${label}</p>`;
+    }).join('') + '</td>').join('') + '</tr></table>';
+}
+
+// Reads the size from the JPEG header: true when it is taller than it is wide.
+function isPortraitJpg_(blob) {
+  const b = blob.getBytes(), at = i => b[i] & 255;
+  for (let i = 2; i + 9 < b.length && at(i) === 255;) {
+    const m = at(i + 1);
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return at(i + 5) * 256 + at(i + 6) > at(i + 7) * 256 + at(i + 8);
+    i += 2 + at(i + 2) * 256 + at(i + 3);
+  }
+  return false;
+}
+
 function outreachPhotoHtml_(pics) {
+  if (Object.keys(pics).some(k => /^event/.test(k))) return Object.keys(pics).length > 1 ? outreachEventPrintsHtml_(pics) : '';
   const cells = Object.keys(OUTREACH_PICS).filter(k => pics[k]).map(k => [k, 'Your ' + OUTREACH_PICS[k]]); if (!cells.length) return '';
   const many = cells.length > 1, what = pics.print && pics.print2 && !pics.photo ? 'two printouts' : cells.length === 2 ? 'a printout and a photo' : many ? 'some pictures' : 'a picture';
   return eSub_('Your Magic Mirror photos') +
@@ -2788,11 +2828,12 @@ function sendReviewOutreach_(timed) {
     try {
       const again = isFollowUp_(r);
       if (again && outreachReviewed_(r)) { cell.setValue('Skipped: already left a review'); return; }
-      const pics = outreachPhotos_(r[OR.ID]);
-      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: again ? 'A quick reminder about your Magic Mirror review' : 'How was the Magic Mirror at your event?',
+      const pics = outreachPhotos_(r[OR.ID]), ids = outreachIds_(r[OR.ID]), many = ids.length > 1;
+      if (many && Object.keys(pics).length !== ids.length) throw new Error('a printout is missing for one of these events');
+      sendMail_({ to: String(r[OR.EMAIL]).trim(), subject: again ? 'A quick reminder about your Magic Mirror review' : `How was the Magic Mirror at your event${many ? 's' : ''}?`,
         htmlBody: again ? outreachFollowUpEmail_(r, pics) : outreachEmail_(r, pics),
-        inlineImages: pics, attachments: Object.keys(pics).map(k => pics[k].copyBlob().setName(`Magic Mirror ${OUTREACH_PICS[k]}.jpg`)),
-        preheader: again ? 'If you have a minute, we would love to hear how it went.' : 'Could you share a few words about your event? It takes about a minute.', name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
+        inlineImages: pics, attachments: Object.keys(pics).map(k => pics[k].copyBlob().setName(`Magic Mirror ${OUTREACH_PICS[k] || pics[k].getName()}.jpg`)),
+        preheader: again ? 'If you have a minute, we would love to hear how it went.' : `Could you share a few words about your event${many ? 's' : ''}? It takes about a minute.`, name: CONFIG.BUSINESS, replyTo: CONFIG.REPLY_TO });
     } catch (e) { cell.setValue('Failed: ' + e); }
   });
 }
