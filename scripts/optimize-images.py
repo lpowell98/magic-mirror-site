@@ -27,7 +27,7 @@ SIZES = {
     "brand": (640, None),            # logo is shown up to 320px wide
 }
 SMALL_W = 480
-KEEP_AS_IS = {"favicon.ico", "og-image.png", "apple-touch-icon.png"}  # social sites and old browsers need these formats
+KEEP_AS_IS = {"favicon.ico", "apple-touch-icon.png"}  # social sites and old browsers need these formats
 
 
 def save(im, dest, width):

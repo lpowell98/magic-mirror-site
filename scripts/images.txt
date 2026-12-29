@@ -1,6 +1,5 @@
 https://images.squarespace-cdn.com/content/v1/5dd0bba8574c902c16910dc3/bf561608-6491-4376-8826-953ea8bfa2ea/Logo+PNG+copy+3.png src-images/brand/logo-png-copy-3.png
 https://images.squarespace-cdn.com/content/v1/5dd0bba8574c902c16910dc3/15ea72fa-8c24-499d-a12f-9f1a40cf0801/favicon.ico src-images/brand/favicon.ico
-https://static1.squarespace.com/static/5dd0bba8574c902c16910dc3/t/607d1700c6223e23c5e220f9/1618810625100/Untitled+design+%283%29.png src-images/brand/og-image.png
 https://images.squarespace-cdn.com/content/v1/5dd0bba8574c902c16910dc3/1615488055598-O837F2QY2XTRPVNCZ2GJ/IMG_6190.jpg src-images/home/img_6190.jpg
 https://images.squarespace-cdn.com/content/v1/5dd0bba8574c902c16910dc3/1618807453263-SJLPFFK5E4CNLRY4S163/Untitled-7.png src-images/about/untitled-7.png
 https://images.squarespace-cdn.com/content/v1/5dd0bba8574c902c16910dc3/1618858171651-0OSAD7V82016LPZQ9N63/Untitled-1.png src-images/magic-mirror/icons/untitled-1.png
