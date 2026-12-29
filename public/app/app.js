@@ -493,6 +493,7 @@ function openBooking(id,keep,focus){
       <dt>Arrive / leave</dt><dd>${esc(b.arrive||"—")} / ${esc(b.depart||"—")}</dd>
       <dt>Package</dt><dd>${esc([b.pkg,b.print,b.xtime].filter(Boolean).join(" · "))}</dd>
       ${b.coupon?`<dt>Promo code</dt><dd><b style="color:var(--accent)">${esc(b.coupon)}</b>${(()=>{ const p=(D.promos||[]).find(x=>x.code===String(b.coupon).toUpperCase()); return p?` · ${esc(promoOffText(p))}`:""; })()}</dd>`:""}
+      ${b.ref?`<dt>Referral</dt><dd><b style="color:var(--accent)">${esc(b.ref)}</b></dd>`:""}
       <dt>Round-trip miles</dt><dd>${esc(b.miles||"—")}</dd>
       <dt>Booked</dt><dd>${esc(b.created)}</dd>
       ${b.notes?`<dt>Notes</dt><dd>${esc(b.notes)}</dd>`:""}
