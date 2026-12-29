@@ -373,8 +373,10 @@ def build_share(events):
         front, *back = picks[i:] + picks[:i]
         # everything stays inside the left 770px, clear of the headline
         for e, width, ang, cx, cy in [*zip(back, (400, 400), (-7.0, 6.0), (250, 520), (185, 192)), (front, 560, -2.5, 385, 395)]:
-            im = framed(e, width, 9)
-            rot = im.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
+            pr = framed(e, width, 0)  # no white border around the prints
+            im = Image.new("RGBA", (pr.width + 4, pr.height + 4))  # clear margin, so the tilted edges come out smooth
+            im.paste(pr, (2, 2))
+            rot = im.rotate(ang, resample=Image.BICUBIC, expand=True)
             shadowed(c, im, (cx - rot.width // 2, cy - rot.height // 2), ang, blur=14, alpha=170)
         c.convert("RGB").save(ROOT / "public" / "images" / "brand" / f"og-{page}.jpg", quality=88)
     bump_version("share", [f"/images/brand/og-{p}.jpg" for p in SHARE_PAGES], picks[0]["stem"])
