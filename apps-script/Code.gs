@@ -2741,7 +2741,7 @@ function outreachEventPrintsHtml_(pics) {
   const cols = [[], []], tall = [0, 0], keys = Object.keys(pics), n = ['', 'one', 'two', 'three', 'four', 'five', 'six'][keys.length] || keys.length;
   keys.forEach(k => { const c = tall[1] < tall[0] ? 1 : 0; cols[c].push(k); tall[c] += isPortraitJpg_(pics[k]) ? 1.6 : 0.77; });
   return eSub_('Your Magic Mirror photos') +
-    eP_(`We attached a printout from each of your last ${n} events for you to keep. Save them to your phone or computer, and add them to your review if you like.`) +
+    eP_(`We attached a printout from ${n} of your ${keys.every(k => /prom/i.test(pics[k].getName())) ? 'proms' : 'events'} for you to keep. Save them to your phone or computer, and add them to your review if you like.`) +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 8px"><tr>' + cols.map(c => '<td width="50%" valign="top" style="padding-right:8px">' + c.map(k => {
       const label = esc_(pics[k].getName());
       return `<img src="cid:${k}" alt="${label}" width="100%" style="display:block;width:100%;height:auto"><p style="margin:8px 0 18px;font-size:13px;color:#5c5262">${label}</p>`;
@@ -2772,7 +2772,8 @@ function outreachPhotoHtml_(pics) {
 
 function outreachEmail_(r, pics) {
   return eHead_('A quick favor', `Hi ${esc_(r[OR.HI])},`, `Thank you for having the Magic Mirror at ${esc_(r[OR.EVENT])} in ${esc_(r[OR.MONTH])}.`) +
-    eP_('Our Google page is new, and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.') +
+    eP_((outreachIds_(r[OR.ID]).length > 1 ? "We're rebranding and building more of an online presence. Our Google page is new" : 'Our Google page is new') +
+      ', and reviews from people who have booked us help other hosts decide. If you have a minute, would you share what your experience was like? Honest feedback helps the most.') +
     outreachPhotoHtml_(pics || {}) +
     emailButton_(esc_(reviewUrl_()), 'Leave a Google review') +
     eSmall_('Google will ask you to sign in to a Google account first.') +
