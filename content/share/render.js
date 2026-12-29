@@ -37,7 +37,7 @@ body{width:1200px;height:630px;background:#0b080e;color:#fff;font-family:M;posit
 .glow{background:radial-gradient(520px 520px at 50% 52%,#7a2c88 0,#3a1442 55%,#1c0a21 100%)}
 .booth{position:absolute;height:590px;left:50%;top:22px;transform:translateX(-50%);filter:drop-shadow(0 0 40px rgba(168,70,230,.55))}
 .r{position:absolute;left:770px;right:0;top:0;bottom:0;padding:52px 34px 48px 44px;display:flex;flex-direction:column}
-.r img{width:250px;margin-left:-4px}h1{margin-top:auto;font-weight:800;font-size:52px;line-height:1.06;letter-spacing:-1.2px;color:#fba924}
+.r img{width:288px;margin-left:-4px}h1{margin-top:auto;font-weight:800;font-size:52px;line-height:1.06;letter-spacing:-1.2px;color:#fba924}
 p{margin-top:16px;font-weight:600;font-size:26px;line-height:1.3}`;
 const page = (left, [h, s]) => `<!doctype html><meta charset=utf-8><style>${css}</style>${left}<div class=r><img src="${logo}"><h1>${h}</h1>${s ? `<p>${s}</p>` : ''}</div>`;
 
